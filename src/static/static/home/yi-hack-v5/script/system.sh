@@ -1,6 +1,6 @@
 #!/bin/sh
 
-# 0.4.4
+# 0.4.5
 
 CONF_FILE="etc/system.conf"
 
