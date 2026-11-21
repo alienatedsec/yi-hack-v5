@@ -1,6 +1,6 @@
 #!/bin/sh
 
-# 0.4.3
+# 0.4.4
 
 CONF_FILE="etc/system.conf"
 
@@ -111,6 +111,20 @@ fi
 # Update cloudAPI if necessary
 if [[ "$(grep -m 3 -n '' /home/app/cloudAPI | tail -n 1 | cut -d ':' -f 2 | cut -c 3-)" != "$(grep -m 3 -n '' $YI_HACK_PREFIX/script/cloudAPI | tail -n 1 | cut -d ':' -f 2 | cut -c 3-)" ]]; then
   cp -f $YI_HACK_PREFIX/script/cloudAPI /home/app/
+fi
+
+# Update default.script if necessary. It runs from /home/app (the udhcpc -s
+# target), which is only written at first install, so package upgrades would
+# never propagate changes to it otherwise.
+if [ -f /home/app/script/default.script ]; then
+    if [ "$(md5sum $YI_HACK_PREFIX/script/default.script | cut -d' ' -f1)" != \
+         "$(md5sum /home/app/script/default.script | cut -d' ' -f1)" ]; then
+        cp -f $YI_HACK_PREFIX/script/default.script /home/app/script/
+    fi
+    # Belt and braces: on the first boot after an upgrade the first DHCP
+    # event already ran the old script; mirror what it wrote so hostname
+    # resolution (ntpd) works this boot without waiting for the next event.
+    [ -f /tmp/resolv.conf ] && cp /tmp/resolv.conf /etc/resolv.conf 2>/dev/null
 fi
 
 # Manual Wi-Fi config
