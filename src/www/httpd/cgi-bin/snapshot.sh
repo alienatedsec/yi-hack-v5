@@ -109,16 +109,26 @@ if [ "$SNAPSHOT" = "hw" ]; then
     # The channel is shared with rmm (cloud/app snapshots); a concurrent
     # request can steal the frame, so retry once.
     # -----------------------------------------------------------------------
+    if [ "$WATERMARK" = "yes" ] && ! command -v watermark >/dev/null 2>&1; then
+        WATERMARK="no"    # watermark binary not installed: serve the raw frame
+    fi
+
     if [ "$RES" = "low" ] || [ "$SNAPSHOT_LOW" = "yes" ]; then
         CHN=3
     else
         CHN=2
     fi
 
+    # Binary lives with the rest of the hack (SD card); fall back to the
+    # installed package path, then to PATH.
+    HW="$YI_HACK_PREFIX/hwsnap"
+    [ -x "$HW" ] || HW="/home/yi-hack-v5/hwsnap"
+    [ -x "$HW" ] || HW=hwsnap
+
     grab()
     {
-        hwsnap -c "$CHN" 2>/dev/null && return 0
-        hwsnap -c "$CHN" 2>/dev/null
+        "$HW" -c "$CHN" 2>/dev/null && return 0
+        "$HW" -c "$CHN" 2>/dev/null
     }
 
     if [ "$REDIRECT" = "yes" ]; then
