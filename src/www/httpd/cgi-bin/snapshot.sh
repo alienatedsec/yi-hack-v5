@@ -1,85 +1,193 @@
 #!/bin/sh
 
-# 0.4.1
+# 0.4.5
+#
+# Snapshot CGI - three capture modes, selected by the SNAPSHOT config key
+# (camera.conf):
+#   SNAPSHOT=yes  (default) : legacy software capture (imggrabber: H.264
+#                             decode + re-encode, ~22s at 1080p)
+#   SNAPSHOT=no             : disabled
+#   SNAPSHOT=hw             : hardware capture (hwsnap: grabs the JPEG
+#                             straight from the chip's VENC encoder,
+#                             ~50-150ms)
+#
+# A timestamp watermark (watermark=yes) is applied by the standalone
+# `watermark` binary in hw mode, and by imggrabber itself (-w flag) in
+# legacy mode, as before.
+#
+# Query parsing and config reads use shell builtins only (no per-request
+# forks), so the hardware path stays in the sub-200ms range.
+
+YI_HACK_PREFIX="/tmp/sd/yi-hack-v5"
+CONF_FILE="$YI_HACK_PREFIX/etc/camera.conf"
 
 validateFile()
 {
     case $1 in
         *[\'!\"@\#\$%\&^*\(\),:\;]* )
-            echo "invalid";;
+            echo "invalid" ;;
         *)
-            echo $1;;
+            echo $1 ;;
     esac
 }
 
-YI_HACK_PREFIX="/tmp/sd/yi-hack-v5"
-CONF_FILE="$YI_HACK_PREFIX/etc/camera.conf"
+# ---------------------------------------------------------------------------
+# Config: one pass over camera.conf, no forks.
+# ---------------------------------------------------------------------------
+SWITCH_ON="yes"
+SNAPSHOT="yes"
+SNAPSHOT_LOW="no"
 
-if grep -q SWITCH_ON=no "$CONF_FILE"; then
+if [ -r "$CONF_FILE" ]; then
+    while IFS='=' read -r key val; do
+        case $key in
+            SWITCH_ON) SWITCH_ON=$val ;;
+            SNAPSHOT) SNAPSHOT=$val ;;
+            SNAPSHOT_LOW) SNAPSHOT_LOW=$val ;;
+        esac
+    done < "$CONF_FILE"
+fi
+
+# ---------------------------------------------------------------------------
+# Query string: builtins only.
+# ---------------------------------------------------------------------------
+BASE64="no"
+RES="high"
+WATERMARK="no"
+OUTPUT_FILE="none"
+
+QS=$QUERY_STRING
+while [ -n "$QS" ]; do
+    P="${QS%%&*}"
+    case $QS in
+        *"&"*) QS="${QS#*&}" ;;
+        *)     QS="" ;;
+    esac
+    K="${P%%=*}"
+    V="${P#*=}"
+    case $K in
+        res) RES=$V ;;
+        watermark) WATERMARK=$V ;;
+        base64) BASE64=$V ;;
+        file) OUTPUT_FILE=$V ;;
+    esac
+done
+
+MODEL_SUFFIX=$(cat /home/app/.camver)
+
+# ---------------------------------------------------------------------------
+# Snapshot disabled?
+# ---------------------------------------------------------------------------
+if [ "$SWITCH_ON" = "no" ] || [ "$SNAPSHOT" = "no" ]; then
     printf "Status: 503 Service Unavailable\r\n"
     printf "Content-type: application/json\r\n\r\n"
     printf "{\n"
-    printf "\"%s\":\"%s\"\\n" "error" "true"
+    printf "\"%s\":\"%s\"\n" "error" "true"
     printf "}"
     exit 0
 fi
 
-MODEL_SUFFIX=$(cat /home/app/.camver)
-BASE64="no"
-RES="-r high"
-WATERMARK="no"
-OUTPUT_FILE="none"
-
-for I in 1 2 3 4
-do
-    CONF="$(echo $QUERY_STRING | cut -d'&' -f$I | cut -d'=' -f1)"
-    VAL="$(echo $QUERY_STRING | cut -d'&' -f$I | cut -d'=' -f2)"
-
-    if [ "$CONF" == "res" ] ; then
-        RES="-r $VAL"
-    elif [ "$CONF" == "watermark" ] ; then
-        WATERMARK=$VAL
-    elif [ "$CONF" == "base64" ] ; then
-        BASE64=$VAL
-    elif [ "$CONF" == "file" ] ; then
-        OUTPUT_FILE=$VAL
-    fi
-done
-
+# ---------------------------------------------------------------------------
+# Output file handling (event snapshots stored on /tmp/sd/record)
+# ---------------------------------------------------------------------------
 REDIRECT=""
-if [ "$OUTPUT_FILE" != "none" ] ; then
+if [ "$OUTPUT_FILE" != "none" ]; then
     OUTPUT_FILE=$(validateFile "$OUTPUT_FILE")
     if [ "$OUTPUT_FILE" != "invalid" ]; then
         OUTPUT_DIR=$(cd "$(dirname "/tmp/sd/record/$OUTPUT_FILE")"; pwd)
         OUTPUT_DIR=$(echo "$OUTPUT_DIR" | cut -c1-14)
-        if [ "$OUTPUT_DIR" == "/tmp/sd/record" ]; then
+        if [ "$OUTPUT_DIR" = "/tmp/sd/record" ]; then
             REDIRECT="yes"
         fi
     fi
 fi
 
-if [ "$WATERMARK" == "yes" ] ; then
-    WATERMARK="-w"
-else
-    WATERMARK=""
-fi
-
-if [ "$REDIRECT" == "yes" ] ; then
-    if [ "$BASE64" == "no" ] ; then
-        imggrabber -m $MODEL_SUFFIX $RES $WATERMARK > /tmp/sd/record/$OUTPUT_FILE
-    elif [ "$BASE64" == "yes" ] ; then
-        imggrabber -m $MODEL_SUFFIX $RES $WATERMARK | base64 > /tmp/sd/record/$OUTPUT_FILE
+if [ "$SNAPSHOT" = "hw" ]; then
+    # -----------------------------------------------------------------------
+    # Hardware path: ask the chip's VENC for a ready-made JPEG.
+    #   chn 2 = 1920x1080, chn 3 = 320x192
+    # The channel is shared with rmm (cloud/app snapshots); a concurrent
+    # request can steal the frame, so retry once.
+    # -----------------------------------------------------------------------
+    if [ "$RES" = "low" ] || [ "$SNAPSHOT_LOW" = "yes" ]; then
+        CHN=3
+    else
+        CHN=2
     fi
-    printf "Content-type: application/json\r\n\r\n"
-    printf "{\n"
-    printf "\"%s\":\"%s\"\\n" "error" "false"
-    printf "}"
-else
-    if [ "$BASE64" == "no" ] ; then
-        printf "Content-type: image/jpeg\r\n\r\n"
-        imggrabber -m $MODEL_SUFFIX $RES $WATERMARK
-    elif [ "$BASE64" == "yes" ] ; then
+
+    grab()
+    {
+        hwsnap -c "$CHN" 2>/dev/null && return 0
+        hwsnap -c "$CHN" 2>/dev/null
+    }
+
+    if [ "$REDIRECT" = "yes" ]; then
+        TMPF=/tmp/.hwsnap.$$
+        OK="false"
+        if grab > "$TMPF" 2>/dev/null; then
+            if [ "$WATERMARK" = "yes" ]; then
+                if watermark -i "$TMPF" -o "$TMPF.wm" 2>/dev/null; then
+                    mv "$TMPF.wm" "$TMPF"
+                else
+                    OK="true"
+                fi
+            fi
+            if [ "$OK" = "false" ] && [ "$BASE64" = "yes" ]; then
+                base64 "$TMPF" > "$TMPF.b64" && mv "$TMPF.b64" "$TMPF" || OK="true"
+            fi
+            [ "$OK" = "false" ] && cat "$TMPF" > "/tmp/sd/record/$OUTPUT_FILE"
+        else
+            OK="true"
+        fi
+        rm -f "$TMPF" "$TMPF.wm" "$TMPF.b64"
+        printf "Content-type: application/json\r\n\r\n"
+        printf "{\n"
+        printf "\"%s\":\"%s\"\n" "error" "$OK"
+        printf "}"
+    elif [ "$WATERMARK" = "yes" ] && [ "$BASE64" = "yes" ]; then
         printf "Content-type: image/jpeg;base64\r\n\r\n"
-        imggrabber -m $MODEL_SUFFIX $RES $WATERMARK | base64
+        grab | watermark | base64
+    elif [ "$WATERMARK" = "yes" ]; then
+        printf "Content-type: image/jpeg\r\n\r\n"
+        grab | watermark
+    elif [ "$BASE64" = "yes" ]; then
+        printf "Content-type: image/jpeg;base64\r\n\r\n"
+        grab | base64
+    else
+        printf "Content-type: image/jpeg\r\n\r\n"
+        grab
+    fi
+else
+    # -----------------------------------------------------------------------
+    # Legacy path: software capture (imggrabber), unchanged behaviour.
+    # -----------------------------------------------------------------------
+    if [ "$RES" = "low" ]; then
+        RES_FLAG="-r low"
+    else
+        RES_FLAG="-r high"
+    fi
+
+    if [ "$WATERMARK" = "yes" ]; then
+        WM_FLAG="-w"
+    else
+        WM_FLAG=""
+    fi
+
+    if [ "$REDIRECT" = "yes" ]; then
+        if [ "$BASE64" = "yes" ]; then
+            imggrabber -m $MODEL_SUFFIX $RES_FLAG $WM_FLAG | base64 > /tmp/sd/record/$OUTPUT_FILE
+        else
+            imggrabber -m $MODEL_SUFFIX $RES_FLAG $WM_FLAG > /tmp/sd/record/$OUTPUT_FILE
+        fi
+        printf "Content-type: application/json\r\n\r\n"
+        printf "{\n"
+        printf "\"%s\":\"%s\"\n" "error" "false"
+        printf "}"
+    elif [ "$BASE64" = "yes" ]; then
+        printf "Content-type: image/jpeg;base64\r\n\r\n"
+        imggrabber -m $MODEL_SUFFIX $RES_FLAG $WM_FLAG | base64
+    else
+        printf "Content-type: image/jpeg\r\n\r\n"
+        imggrabber -m $MODEL_SUFFIX $RES_FLAG $WM_FLAG
     fi
 fi

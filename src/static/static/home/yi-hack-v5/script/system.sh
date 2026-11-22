@@ -312,12 +312,19 @@ if [[ $HTTPD_PORT != "80" ]] ; then
     D_HTTPD_PORT=:$HTTPD_PORT
 fi
 
+# Snapshot mode (camera.conf SNAPSHOT): yes = software (imggrabber),
+# hw = hardware (hwsnap, MPP VENC JPEG grab), no = disabled.
+# The flag files gate the capture binaries directly; keep them in sync.
 if [[ $(get_config SNAPSHOT) == "no" ]] ; then
     touch /tmp/snapshot.disabled
+else
+    rm -f /tmp/snapshot.disabled
 fi
 
 if [[ $(get_config SNAPSHOT_LOW) == "yes" ]] ; then
     touch /tmp/snapshot.low
+else
+    rm -f /tmp/snapshot.low
 fi
 
 RRTSP_MODEL=$MODEL_SUFFIX

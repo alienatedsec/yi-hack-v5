@@ -46,7 +46,7 @@ This firmware will add the following features:
     - ir led
     - rotate
   - PTZ support through a web page.
-  - Snapshot feature
+  - Snapshot feature (software H.264 decode, or fast hardware VENC JPEG grab via `hwsnap` - see [Hardware snapshots](docs/ultra-fast-snapshots.md))
   - Proxychains-ng - _Disabled by default. Useful if the camera is region-locked._
   - The possibility to disable all the cloud features while keeping the RTSP stream.
 

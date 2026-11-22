@@ -1,0 +1,4 @@
+# build artifacts
+_install/
+hwsnap/hwsnap
+hwsnap/hwsnap.o

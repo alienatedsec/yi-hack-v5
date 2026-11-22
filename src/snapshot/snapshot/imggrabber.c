@@ -52,9 +52,6 @@
 
 #define FF_INPUT_BUFFER_PADDING_SIZE 32
 
-#define PATH_RES_HIGH "/tmp/sd/yi-hack-v5/etc/wm_res/high/wm_540p_"
-#define PATH_RES_LOW  "/tmp/sd/yi-hack-v5/etc/wm_res/low/wm_540p_"
-
 // yi_home
 #define TABLE_HIGH_OFFSET_YI_HOME 0x10
 #define TABLE_LOW_OFFSET_YI_HOME 0x12E0
@@ -278,44 +275,6 @@ int frame_decode(unsigned char *outbuffer, unsigned char *p, int length)
     return 0;
 }
 
-
-int add_watermark(char *buffer, int width, int height, struct tm *watermark_tm)
-{
-    int w_res, h_res;
-    char path_res[1024];
-    FILE *fBuf;
-    WaterMarkInfo WM_info;
-
-    w_res = width;
-    h_res = height;
-    if (width == 640) {
-        strcpy(path_res, PATH_RES_LOW);
-    } else if (width == 1280) {
-        strcpy(path_res, PATH_RES_LOW);
-    } else {
-        strcpy(path_res, PATH_RES_HIGH);
-    }
-
-    if (WMInit(&WM_info, path_res) < 0) {
-        fprintf(stderr, "water mark init error\n");
-        free(buffer);
-        return -1;
-    } else {
-        if (width == 640) {
-            AddWM(&WM_info, width, height, buffer,
-                buffer + width*height, width-230, height-20, watermark_tm);
-        } else if (width == 1280) {
-            AddWM(&WM_info, w_res, h_res, buffer,
-                buffer + width*height, width-345, height-30, watermark_tm);
-        } else {
-            AddWM(&WM_info, w_res, h_res, buffer,
-                buffer + width*height, width-460, height-40, watermark_tm);
-        }
-        WMRelease(&WM_info);
-    }
-
-    return 0;
-}
 
 pid_t proc_find(const char* process_name, pid_t process_pid)
 {
