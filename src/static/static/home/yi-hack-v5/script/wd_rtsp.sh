@@ -238,6 +238,7 @@ check_grabber()
         restart_grabber
         # restart_grabber has just started a new rRTSPServer: the scan of
         # this loop is stale for it, so check_rtsp waits for the next loop
+        COUNTER=0
         RTSP_RESTARTED=yes
     fi
 }
@@ -257,6 +258,55 @@ check_mqttv4()
     fi
 }
 
+# The camera boots with the last saved wall clock and the Yi app sets the real
+# time a minute or two later, when rRTSPServer is already running. rRTSPServer
+# advances audio and video presentation times from the first frame, while
+# RTCP sender reports use the new wall clock. A clock step can leave recording
+# clients with misaligned audio and video (Frigate cuts 2 s segments with a
+# single AAC frame) until rRTSPServer restarts.
+# During the first CLOCK_WATCH seconds of uptime, compare wall clock
+# minus uptime on every loop and restart rRTSPServer once per jump of more than
+# CLOCK_JUMP seconds. One date call per loop, only in that window.
+CLOCK_WATCH=900
+CLOCK_JUMP=60
+CLOCK_BASE=""
+check_clock()
+{
+    { read -r UP X < /proc/uptime; } 2>/dev/null || return
+    UP=${UP%%.*}
+    case "$UP" in
+        ""|*[!0-9]*) return ;;
+    esac
+    [ "$UP" -ge $CLOCK_WATCH ] && return
+    # a failed date must not look like a jump
+    NOW=$(date +%s 2>/dev/null)
+    case "$NOW" in
+        ""|*[!0-9]*) return ;;
+    esac
+    NOW=$((NOW - UP))
+    if [ -z "$CLOCK_BASE" ]; then
+        CLOCK_BASE=$NOW
+        return
+    fi
+    D=$((NOW - CLOCK_BASE))
+    [ $D -lt 0 ] && D=$((-D))
+    if [ $D -gt $CLOCK_JUMP ]; then
+        CLOCK_BASE=$NOW
+        if [ $N_GRABBER -lt $GRABBER_COUNT ]; then
+            # check_grabber will start a fresh rRTSPServer in this loop
+            echo "$(date +'%Y-%m-%d %H:%M:%S') - Clock moved by $D s since boot, rRTSPServer restarts with h264grabber ..." >> $LOG_FILE
+            return
+        fi
+        echo "$(date +'%Y-%m-%d %H:%M:%S') - Clock moved by $D s since boot, restarting rRTSPServer ..." >> $LOG_FILE
+        killall -q rRTSPServer
+        sleep 1
+        restart_rtsp
+        COUNTER=0
+        # the scan of this loop is stale for the new rRTSPServer
+        RTSP_RESTARTED=yes
+    fi
+}
+
 if [[ $(get_config RTSP) == "no" ]] ; then
     exit
 fi
@@ -269,6 +319,7 @@ do
     scan_processes
     CPU_SAMPLED=no
     RTSP_RESTARTED=no
+    check_clock
     check_grabber
     check_rtsp
     check_rmm
