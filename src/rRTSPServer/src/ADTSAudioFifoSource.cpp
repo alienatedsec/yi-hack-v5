@@ -142,7 +142,7 @@ ADTSAudioFifoSource::createNew(UsageEnvironment& env, char const* fileName) {
 ADTSAudioFifoSource
 ::ADTSAudioFifoSource(UsageEnvironment& env, FILE* fid, u_int8_t profile,
                       u_int8_t samplingFrequencyIndex, u_int8_t channelConfiguration)
-    : FramedFileSource(env, fid), fHaveStartedReading(False) {
+    : FramedFileSource(env, fid), fHaveStartedReading(False), fLastReadTimeUs(0) {
     fSamplingFrequency = samplingFrequencyTable[samplingFrequencyIndex];
     fNumChannels = channelConfiguration == 0 ? 2 : channelConfiguration;
     fuSecsPerFrame
@@ -281,21 +281,33 @@ void ADTSAudioFifoSource::doReadFromFile() {
         fFrameSize = numBytesRead;
         fNumTruncatedBytes += numBytesToRead - numBytesRead;
 
-        // Set the 'presentation time':
-        if (fPresentationTime.tv_sec == 0 && fPresentationTime.tv_usec == 0) {
-            // This is the first frame, so use the current time:
-            gettimeofday(&fPresentationTime, NULL);
-        } else {
+        // ADTS provides the sample count but no capture timestamp.
+        struct timeval now;
+        gettimeofday(&now, NULL);
 #ifndef PRES_TIME_CLOCK
-            // Increment by the play time of the previous frame:
+        int64_t readTimeUs = now.tv_sec * 1000000LL + now.tv_usec;
+        if (fPresentationTime.tv_sec == 0 && fPresentationTime.tv_usec == 0) {
+            fPresentationTime = now;
+        } else {
             unsigned uSeconds = fPresentationTime.tv_usec + fuSecsPerFrame;
-            fPresentationTime.tv_sec += uSeconds/1000000;
-            fPresentationTime.tv_usec = uSeconds%1000000;
-#else
-            // Use system clock to set presentation time
-            gettimeofday(&fPresentationTime, NULL);
-#endif
+            fPresentationTime.tv_sec += uSeconds / 1000000;
+            fPresentationTime.tv_usec = uSeconds % 1000000;
+
+            int64_t expectedUs = fPresentationTime.tv_sec * 1000000LL
+                               + fPresentationTime.tv_usec;
+            int64_t readIntervalUs = readTimeUs - fLastReadTimeUs;
+            // Keep the sample clock through a FIFO backlog. Re-anchor a late
+            // clock when frames resume at their regular rate.
+            if (readTimeUs - expectedUs > 2LL * fuSecsPerFrame &&
+                readIntervalUs >= fuSecsPerFrame / 2 &&
+                readIntervalUs <= 2LL * fuSecsPerFrame) {
+                fPresentationTime = now;
+            }
         }
+        fLastReadTimeUs = readTimeUs;
+#else
+        fPresentationTime = now;
+#endif
         if (debug & 4) fprintf(stderr, "AAC frame  - fPresentationTime, sec = %ld, usec = %ld\n", fPresentationTime.tv_sec, fPresentationTime.tv_usec);
 
         fDurationInMicroseconds = fuSecsPerFrame;
