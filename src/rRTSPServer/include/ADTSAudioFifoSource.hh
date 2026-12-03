@@ -57,6 +57,7 @@ private:
   unsigned fuSecsPerFrame;
   char fConfigStr[5];
   Boolean fHaveStartedReading;
+  int64_t fLastReadTimeUs;
 };
 
 #endif
