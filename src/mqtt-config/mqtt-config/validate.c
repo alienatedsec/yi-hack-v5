@@ -8,6 +8,7 @@ char *config_params[PARAM_NUM][PARAM_OPTIONS] = {
     { "system", "BUSYBOX_FTPD", "bool", "", "", "" , "", "", "" },
     { "system", "DISABLE_CLOUD", "bool", "", "", "" , "", "", "" },
     { "system", "REC_WITHOUT_CLOUD", "bool", "", "", "" , "", "", "" },
+    { "system", "BLOCK_YI_OTA", "bool", "", "", "" , "", "", "" },
     { "system", "MQTT", "bool", "", "", "" , "", "", "" },
     { "system", "RTSP", "bool", "", "", "" , "", "", "" },
     { "system", "RTSP_ALT", "bool", "", "", "" , "", "", "" },
