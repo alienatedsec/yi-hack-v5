@@ -207,6 +207,9 @@ check_rtsp()
         else
             COUNTER=0
         fi
+    else
+        # client gone: stop counting, or the loop keeps its 1 s pace forever
+        COUNTER=0
     fi
 }
 

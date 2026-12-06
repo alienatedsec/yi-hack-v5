@@ -212,7 +212,7 @@ elif [ "$VAL" == "upgrade" ] ; then
                 UP_MSG="Downgrade to $C_LATEST started (current: $FW_VERSION). The camera will reboot in a few seconds."
             fi
         fi
-        nohup sh -c "env YI_FW_DETACHED=1 QUERY_STRING=get=upgrade sh $YI_HACK_PREFIX/www/cgi-bin/fw_upgrade.sh" > /dev/null 2>&1 &
+        nohup sh -c "env YI_FW_DETACHED=1 QUERY_STRING=get=upgrade sh $YI_HACK_PREFIX/www/cgi-bin/fw_upgrade.sh" >> /tmp/sd/fw_upgrade.log 2>&1 &
         printf "Content-type: text/html\r\n\r\n"
         printf "%s" "$UP_MSG"
         exit
@@ -259,7 +259,7 @@ elif [ "$VAL" == "upgrade" ] ; then
         LATEST_FW=""
         i=0
         while [ $i -lt 3 ]; do
-            wget -O /tmp/fwup_latest.json https://api.github.com/repos/alienatedsec/yi-hack-v5/releases/latest 2>/dev/null
+            wget -q -T 30 -O /tmp/fwup_latest.json https://api.github.com/repos/alienatedsec/yi-hack-v5/releases/latest 2>/dev/null
             LATEST_FW=`jq -r '.tag_name // empty' /tmp/fwup_latest.json 2>/dev/null`
             [ -n "$LATEST_FW" ] && break
             i=$((i+1))
@@ -386,7 +386,7 @@ elif [ "$VAL" == "tgz" ] ; then
     rm -f "$YI_HACK_PREFIX/fw_upload.tgz" /tmp/sd/fw_upload.tgz
     printf "Content-type: text/html\r\n\r\n"
     printf "Install started. The camera will reboot in a few seconds."
-    nohup sh -c "env YI_FW_DETACHED=1 QUERY_STRING=get=upgrade sh $YI_HACK_PREFIX/www/cgi-bin/fw_upgrade.sh" > /dev/null 2>&1 &
+    nohup sh -c "env YI_FW_DETACHED=1 QUERY_STRING=get=upgrade sh $YI_HACK_PREFIX/www/cgi-bin/fw_upgrade.sh" >> /tmp/sd/fw_upgrade.log 2>&1 &
     exit
 
 elif [ "$VAL" == "preupgrade" ] ; then
@@ -428,7 +428,7 @@ elif [ "$VAL" == "preupgrade" ] ; then
                 UP_MSG="Downgrade to $C_PRE started (current: $FW_VERSION). The camera will reboot in a few seconds."
             fi
         fi
-        nohup sh -c "env YI_FW_DETACHED=1 QUERY_STRING=get=preupgrade sh $YI_HACK_PREFIX/www/cgi-bin/fw_upgrade.sh" > /dev/null 2>&1 &
+        nohup sh -c "env YI_FW_DETACHED=1 QUERY_STRING=get=preupgrade sh $YI_HACK_PREFIX/www/cgi-bin/fw_upgrade.sh" >> /tmp/sd/fw_upgrade.log 2>&1 &
         printf "Content-type: text/html\r\n\r\n"
         printf "%s" "$UP_MSG"
         exit
@@ -469,7 +469,7 @@ elif [ "$VAL" == "preupgrade" ] ; then
         PRERELEASE_FW=""
         i=0
         while [ $i -lt 3 ]; do
-            wget -O /tmp/fwup_releases.json https://api.github.com/repos/alienatedsec/yi-hack-v5/releases 2>/dev/null
+            wget -q -T 30 -O /tmp/fwup_releases.json https://api.github.com/repos/alienatedsec/yi-hack-v5/releases 2>/dev/null
             PRERELEASE_FW=`jq -r '[.[] | select(.prerelease == true)] | first | .tag_name // empty' /tmp/fwup_releases.json 2>/dev/null`
             [ -n "$PRERELEASE_FW" ] && break
             i=$((i+1))
