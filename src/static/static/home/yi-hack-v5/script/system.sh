@@ -215,6 +215,19 @@ if [[ $(get_config NTPD) == "yes" ]] ; then
     sleep 5 && ntpd -p $(get_config NTP_SERVER) &
 fi
 
+# Before the Yi apps start: a firmware update started from the Yi App must not
+# overwrite the hack. Nothing is written to the flash, so "no" undoes it on reboot.
+if [[ $(get_config BLOCK_YI_OTA) == "yes" ]] ; then
+    if [ -f /home/app/upgrade_firmware ] && [ -f $YI_HACK_PREFIX/script/upgrade_firmware_blocked ]; then
+        mount --bind $YI_HACK_PREFIX/script/upgrade_firmware_blocked /home/app/upgrade_firmware
+    fi
+    # A directory with the update file name keeps the package off the SD
+    # shortcut: home_h30m is the yi_outdoor name, other models rely on the bind mount only
+    [ -d /tmp/sd/home_h30m ] || { rm -f /tmp/sd/home_h30m; mkdir /tmp/sd/home_h30m; }
+else
+    rmdir /tmp/sd/home_h30m 2>/dev/null
+fi
+
 if [[ $(get_config DISABLE_CLOUD) == "no" ]] ; then
     (
         cd /home/app

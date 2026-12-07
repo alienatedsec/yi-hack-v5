@@ -1,0 +1,4 @@
+#!/bin/sh
+# Replaces /home/app/upgrade_firmware when BLOCK_YI_OTA=yes (see system.sh)
+echo "$(date) Yi firmware update BLOCKED: $*" >> /tmp/sd/upgrade_blocked.log
+exit 0

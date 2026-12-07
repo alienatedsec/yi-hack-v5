@@ -1,6 +1,6 @@
 #include "validate.h"
 
-char *config_params[PARAM_NUM][PARAM_OPTIONS] = {
+char *config_params[][PARAM_OPTIONS] = {
     { "system", "HTTPD", "bool", "", "", "" , "", "", "" },
     { "system", "TELNETD", "bool", "", "", "" , "", "", "" },
     { "system", "SSHD", "bool", "", "", "" , "", "", "" },
@@ -8,6 +8,7 @@ char *config_params[PARAM_NUM][PARAM_OPTIONS] = {
     { "system", "BUSYBOX_FTPD", "bool", "", "", "" , "", "", "" },
     { "system", "DISABLE_CLOUD", "bool", "", "", "" , "", "", "" },
     { "system", "REC_WITHOUT_CLOUD", "bool", "", "", "" , "", "", "" },
+    { "system", "BLOCK_YI_OTA", "bool", "", "", "" , "", "", "" },
     { "system", "MQTT", "bool", "", "", "" , "", "", "" },
     { "system", "RTSP", "bool", "", "", "" , "", "", "" },
     { "system", "RTSP_ALT", "bool", "", "", "" , "", "", "" },
@@ -74,6 +75,9 @@ char *config_params[PARAM_NUM][PARAM_OPTIONS] = {
     { "ptz", "SET_HOME_POSITION", "string", "", "", "", "", "", "/home/yi-hack/script/ptz_presets.sh -a set_home_position" },
     { "ptz", "REMOVE_PRESET", "int", "0", "7", "", "", "", "/home/yi-hack/script/ptz_presets.sh -a del_preset -n %s" },
 };
+
+// Counted from the table, so a new key cannot silently drop the last ones
+#define PARAM_NUM ((int) (sizeof(config_params) / sizeof(config_params[0])))
 
 int validate_param(char *file, char *key, char *value)
 {
