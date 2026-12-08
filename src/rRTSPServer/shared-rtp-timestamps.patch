@@ -1,0 +1,70 @@
+--- live.ori/liveMedia/RTPSink.cpp
++++ live/liveMedia/RTPSink.cpp
+@@ -64,6 +64,7 @@
+   fSeqNo = (u_int16_t)our_random();
+   fSSRC = our_random32();
+   fTimestampBase = our_random32();
++  fCurrentTimestamp = fTimestampBase;
+ 
+   fTransmissionStatsDB = new RTPTransmissionStatsDB(*this);
+ }
+@@ -100,12 +101,18 @@
+   return rtpTimestamp;
+ }
+ 
+-u_int32_t RTPSink::presetNextTimestamp() {
++u_int32_t RTPSink::presetNextTimestamp(Boolean allowRebase) {
++  if (!allowRebase) {
++    // Reuse the running RTP clock when a client joins a shared stream.
++    if (fNextTimestampHasBeenPreset) return fTimestampBase;
++    if (fPacketCount != 0) return fCurrentTimestamp;
++  }
++
+   struct timeval timeNow;
+   gettimeofday(&timeNow, NULL);
+ 
+   u_int32_t tsNow = convertToRTPTimestamp(timeNow);
+-  if (!groupsockBeingUsed().hasMultipleDestinations()) {
++  if (allowRebase && !groupsockBeingUsed().hasMultipleDestinations()) {
+     // Don't adjust the timestamp stream if we already have another destination ongoing
+     fTimestampBase = tsNow;
+     fNextTimestampHasBeenPreset = True;
+--- live.ori/liveMedia/include/RTPSink.hh
++++ live/liveMedia/include/RTPSink.hh
+@@ -65,7 +65,7 @@
+       // optional SDP line (e.g. a=fmtp:...)
+ 
+   u_int16_t currentSeqNo() const { return fSeqNo; }
+-  u_int32_t presetNextTimestamp();
++  u_int32_t presetNextTimestamp(Boolean allowRebase = True);
+       // ensures that the next timestamp to be used will correspond to
+       // the current 'wall clock' time.
+ 
+--- live.ori/liveMedia/OnDemandServerMediaSubsession.cpp
++++ live/liveMedia/OnDemandServerMediaSubsession.cpp
+@@ -226,13 +226,14 @@
+   Destinations* destinations
+     = (Destinations*)(fDestinationsHashTable->Lookup((char const*)clientSessionId));
+   if (streamState != NULL) {
++    Boolean joiningSharedStream = fReuseFirstSource && streamState->isPlaying();
+     streamState->startPlaying(destinations, clientSessionId,
+ 			      rtcpRRHandler, rtcpRRHandlerClientData,
+ 			      serverRequestAlternativeByteHandler, serverRequestAlternativeByteHandlerClientData);
+     RTPSink* rtpSink = streamState->rtpSink(); // alias
+     if (rtpSink != NULL) {
+       rtpSeqNum = rtpSink->currentSeqNo();
+-      rtpTimestamp = rtpSink->presetNextTimestamp();
++      rtpTimestamp = rtpSink->presetNextTimestamp(!joiningSharedStream);
+     }
+   }
+ }
+--- live.ori/liveMedia/include/OnDemandServerMediaSubsession.hh
++++ live/liveMedia/include/OnDemandServerMediaSubsession.hh
+@@ -197,6 +197,7 @@
+   void reclaim();
+ 
+   unsigned& referenceCount() { return fReferenceCount; }
++  Boolean isPlaying() const { return fAreCurrentlyPlaying; }
+ 
+   Port const& serverRTPPort() const { return fServerRTPPort; }
+   Port const& serverRTCPPort() const { return fServerRTCPPort; }
