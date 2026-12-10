@@ -24,6 +24,7 @@ along with this library; if not, write to the Free Software Foundation, Inc.,
 #include "GroupsockHelper.hh"
 
 #include <fcntl.h>
+#include <sys/ioctl.h>
 
 ////////// ADTSAudioFifoSource //////////
 
@@ -170,6 +171,28 @@ ADTSAudioFifoSource::~ADTSAudioFifoSource() {
     CloseInputFile(fFid);
 }
 
+void ADTSAudioFifoSource::resumeAfterIdle(void* clientData) {
+    ADTSAudioFifoSource* source = static_cast<ADTSAudioFifoSource*>(clientData);
+    if (source->fPresentationTime.tv_sec == 0 && source->fPresentationTime.tv_usec == 0) return;
+
+    source->fPresentationTime.tv_sec = source->fPresentationTime.tv_usec = 0;
+#ifndef READ_FROM_FILES_SYNCHRONOUSLY
+    // Discard the AAC already queued while nobody was receiving it. Limit
+    // the drain to the snapshot so an active producer cannot block startup.
+    int fd = fileno(source->fFid);
+    int queued;
+    char discard[1024];
+    if (ioctl(fd, FIONREAD, &queued) == 0) {
+        while (queued > 0) {
+            unsigned size = queued < (int)sizeof(discard) ? queued : sizeof(discard);
+            int bytes = read(fd, discard, size);
+            if (bytes <= 0) break;
+            queued -= bytes;
+        }
+    }
+#endif
+}
+
 void ADTSAudioFifoSource::doGetNextFrame() {
     if (feof(fFid)) {
         handleClosure();
@@ -281,21 +304,21 @@ void ADTSAudioFifoSource::doReadFromFile() {
         fFrameSize = numBytesRead;
         fNumTruncatedBytes += numBytesToRead - numBytesRead;
 
-        // Set the 'presentation time':
-        if (fPresentationTime.tv_sec == 0 && fPresentationTime.tv_usec == 0) {
-            // This is the first frame, so use the current time:
-            gettimeofday(&fPresentationTime, NULL);
-        } else {
+        // ADTS provides the sample count but no capture timestamp.
 #ifndef PRES_TIME_CLOCK
-            // Increment by the play time of the previous frame:
-            unsigned uSeconds = fPresentationTime.tv_usec + fuSecsPerFrame;
-            fPresentationTime.tv_sec += uSeconds/1000000;
-            fPresentationTime.tv_usec = uSeconds%1000000;
-#else
-            // Use system clock to set presentation time
-            gettimeofday(&fPresentationTime, NULL);
-#endif
+        if (fFrameSize > 0) {
+            if (fPresentationTime.tv_sec == 0 && fPresentationTime.tv_usec == 0) {
+                fFifoClock.start(fPresentationTime);
+            } else {
+                unsigned uSeconds = fPresentationTime.tv_usec + fuSecsPerFrame;
+                fPresentationTime.tv_sec += uSeconds / 1000000;
+                fPresentationTime.tv_usec = uSeconds % 1000000;
+                fFifoClock.recover(fPresentationTime, fuSecsPerFrame);
+            }
         }
+#else
+        gettimeofday(&fPresentationTime, NULL);
+#endif
         if (debug & 4) fprintf(stderr, "AAC frame  - fPresentationTime, sec = %ld, usec = %ld\n", fPresentationTime.tv_sec, fPresentationTime.tv_usec);
 
         fDurationInMicroseconds = fuSecsPerFrame;
