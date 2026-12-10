@@ -60,6 +60,10 @@ StreamReplicator* startReplicatorStream(const char* inputAudioFileName) {
     // Create and start the replicator that will be given to each subsession
     StreamReplicator* replicator = StreamReplicator::createNew(*env, adtsSource);
 
+    if (adtsSource != NULL) {
+        replicator->setInputResumeHandler(ADTSAudioFifoSource::resumeAfterIdle, adtsSource);
+    }
+
     // Begin by creating an input stream from our replicator:
     FramedSource* source = replicator->createStreamReplica();
 
