@@ -118,18 +118,25 @@ fi
 if [ "$SNAPSHOT" = "hw" ]; then
     # -----------------------------------------------------------------------
     # Hardware path: ask the chip's VENC for a ready-made JPEG.
-    #   chn 2 = 1920x1080, chn 3 = 320x192
-    # The channel is shared with rmm (cloud/app snapshots); a concurrent
-    # request can steal the frame, so retry once.
+    # Channel layout is model dependent (see CHN/ALT below). The channel
+    # is shared with rmm (cloud/app snapshots); a concurrent request can
+    # steal the frame, so retry once.
     # -----------------------------------------------------------------------
     if [ "$WATERMARK" = "yes" ] && ! command -v watermark >/dev/null 2>&1; then
         WATERMARK="no"    # watermark binary not installed: serve the raw frame
     fi
 
+    # Channel layout is model dependent: yi_home_1080p configures chn 2
+    # (1920x1080) and chn 3 (320x192), but yi_dome only configures chn 2
+    # (320x192) - chn 3 is not initialised there. Fall back to the other
+    # channel when the requested one fails, so low-res requests still
+    # return the only frame the chip exposes.
     if [ "$RES" = "low" ] || [ "$SNAPSHOT_LOW" = "yes" ]; then
         CHN=3
+        ALT=2
     else
         CHN=2
+        ALT=3
     fi
 
     # Binary lives with the rest of the hack (SD card): install.hwsnap
@@ -142,6 +149,7 @@ if [ "$SNAPSHOT" = "hw" ]; then
     grab()
     {
         "$HW" -c "$CHN" 2>/dev/null && return 0
+        "$HW" -c "$ALT" 2>/dev/null && return 0
         "$HW" -c "$CHN" 2>/dev/null
     }
 
