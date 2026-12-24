@@ -32,7 +32,8 @@ validateFile()
 }
 
 # ---------------------------------------------------------------------------
-# Config: one pass over camera.conf, no forks.
+# Config: one pass over camera.conf (SWITCH_ON), then system.conf for the
+# SNAPSHOT keys - that is where check_conf.sh and the Web UI keep them.
 # ---------------------------------------------------------------------------
 SWITCH_ON="yes"
 SNAPSHOT="yes"
@@ -46,6 +47,18 @@ if [ -r "$CONF_FILE" ]; then
             SNAPSHOT_LOW) SNAPSHOT_LOW=$val ;;
         esac
     done < "$CONF_FILE"
+fi
+
+# SNAPSHOT / SNAPSHOT_LOW live in system.conf (check_conf.sh defaults,
+# Web UI select). Reading only camera.conf made hw mode unreachable.
+SYS_CONF_FILE="$YI_HACK_PREFIX/etc/system.conf"
+if [ -r "$SYS_CONF_FILE" ]; then
+    while IFS='=' read -r key val; do
+        case $key in
+            SNAPSHOT) SNAPSHOT=$val ;;
+            SNAPSHOT_LOW) SNAPSHOT_LOW=$val ;;
+        esac
+    done < "$SYS_CONF_FILE"
 fi
 
 # ---------------------------------------------------------------------------
@@ -119,9 +132,10 @@ if [ "$SNAPSHOT" = "hw" ]; then
         CHN=2
     fi
 
-    # Binary lives with the rest of the hack (SD card); fall back to the
-    # installed package path, then to PATH.
-    HW="$YI_HACK_PREFIX/hwsnap"
+    # Binary lives with the rest of the hack (SD card): install.hwsnap
+    # puts it in bin/, fall back to the prefix top level, then PATH.
+    HW="$YI_HACK_PREFIX/bin/hwsnap"
+    [ -x "$HW" ] || HW="$YI_HACK_PREFIX/hwsnap"
     [ -x "$HW" ] || HW="/home/yi-hack-v5/hwsnap"
     [ -x "$HW" ] || HW=hwsnap
 
