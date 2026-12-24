@@ -38,20 +38,31 @@ SCRIPT_DIR=$(cd `dirname $0` && pwd)
 cd $SCRIPT_DIR
 
 # The HiSilicon MPP SDK is proprietary and gitignored (see src/hisdk/README.md).
-# Without it the hardware snapshot path is unavailable, but the rest of the
-# package must still build: skip this module gracefully.
-if [ ! -d ../hisdk/mpp/include ] || [ ! -f ../hisdk/mpp/lib/libmpi.a ]; then
+# It may be staged in src/hisdk/mpp/ or live under the SDK root installed on
+# this machine (/opt/arm-hisiv300-linux). Without it the hardware snapshot
+# path is unavailable, but the rest of the package must still build: skip
+# this module gracefully.
+SDK_DIR=""
+for _cand in "${HWSNAP_SDK_DIR:-}" ../hisdk/mpp /opt/arm-hisiv300-linux/mpp /opt/arm-hisiv300-linux; do
+    if [ -n "$_cand" ] && [ -f "$_cand/include/hi_comm_venc.h" ] && [ -f "$_cand/lib/libmpi.a" ]; then
+        SDK_DIR=$(cd "$_cand" && pwd)
+        break
+    fi
+done
+if [ -z "$SDK_DIR" ]; then
     echo ""
-    echo "hwsnap: HiSilicon MPP SDK not found under src/hisdk/mpp/"
+    echo "hwsnap: HiSilicon MPP SDK not found (tried src/hisdk/mpp/,"
+    echo "hwsnap: /opt/arm-hisiv300-linux/mpp/, /opt/arm-hisiv300-linux/)"
     echo "hwsnap: skipping build - hardware snapshots will be unavailable."
     echo "hwsnap: (SNAPSHOT=yes legacy mode still works)"
     exit 0
 fi
+echo "hwsnap: using MPP SDK at $SDK_DIR"
 
 cd hwsnap || exit 1
 
 make clean
-make || exit 1
+make SDK_DIR="$SDK_DIR" || exit 1
 
 mkdir -p ../_install/bin || exit 1
 

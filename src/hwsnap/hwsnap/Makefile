@@ -15,7 +15,7 @@
 #  along with this program. If not, see <http://www.gnu.org/licenses/>.
 #
 
-SDK_DIR = ../../hisdk/mpp
+SDK_DIR ?= ../../hisdk/mpp
 
 CFLAGS  += -I$(SDK_DIR)/include -march=armv5te -mcpu=arm926ej-s -O2 -Wall \
            -ffunction-sections -fdata-sections
