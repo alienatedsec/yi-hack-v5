@@ -199,17 +199,38 @@
                         </td>
                     </tr>
                     <tr class="row">
-                        <td>Snapshot</td>
+                        <td>Speaker Audio</td>
                         <td>
                             <label class="switch small">
-                                <input type="checkbox" data-key="SNAPSHOT"/>
+                                <input type="checkbox" data-key="SPEAKER_AUDIO"/>
                                 <span class="slider round"></span>
                                 <span class="switch-text"></span>
                             </label>
                             <span class="switch-description">
-                                Enable snapshot feature.
+                                Enable or disable the camera alarm siren sound.
+                            </span>
+                            <br/>
+                            <span class="switch-description">
+                                <span class="strong">Note:</span> Disabling this will mute the deterrent alarm on outdoor cameras. Requires a reboot to take effect.
+                            </span>
+                        </td>
+                    </tr>
+                    <tr class="row">
+                        <td>Snapshot</td>
+                        <td>
+                            <div class="standard-select">
+                                <select data-key="SNAPSHOT" id="SNAPSHOT">
+                                    <option value="yes">Enabled (software)</option>
+                                    <option value="hw">Enabled (hardware, fast)</option>
+                                    <option value="no">Disabled</option>
+                                </select>
+                            </div>
+                            <span class="switch-description">
+                                Capture mode: software decodes the H.264 stream and re-encodes
+                                (slow, ~20s at 1080p); hardware grabs a ready-made JPEG from the
+                                chip's video encoder (fast, &lt;1s, requires the hwsnap binary).
                                 <br/>
-                                If you want to use this feature, enable swap file to avoid memory problems.
+                                For software mode, enable swap file to avoid memory problems.
                             </span>
                         </td>
                     </tr>

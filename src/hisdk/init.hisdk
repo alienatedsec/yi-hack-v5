@@ -1,0 +1,23 @@
+#!/bin/bash
+
+#
+#  This file is part of yi-hack-v5 (https://github.com/alienatedsec/yi-hack-v5).
+#  Copyright (c) 2021 alienatedsec
+#
+#  This program is free software: you can redistribute it and/or modify
+#  it under the terms of the GNU General Public License as published by
+#  the Free Software Foundation, version 3.
+#
+
+# hisdk is not a buildable module: it only stages the proprietary HiSilicon
+# MPP SDK (gitignored, see README.md in this directory) for hwsnap.
+# Nothing to initialize here; compile.hwsnap checks for the SDK itself
+# and skips gracefully when it is absent.
+
+if [ -f "$(cd "$(dirname "$0")" && pwd)/mpp/lib/libmpi.a" ]; then
+    echo "HiSilicon MPP SDK present in src/hisdk/mpp/."
+else
+    echo "HiSilicon MPP SDK not staged (src/hisdk/mpp/); hwsnap will be skipped."
+fi
+
+exit 0

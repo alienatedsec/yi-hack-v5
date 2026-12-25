@@ -46,7 +46,7 @@ This firmware will add the following features:
     - ir led
     - rotate
   - PTZ support through a web page.
-  - Snapshot feature
+  - Snapshot feature (software H.264 decode, or fast hardware VENC JPEG grab via `hwsnap` - see [Hardware snapshots](docs/ultra-fast-snapshots.md))
   - Proxychains-ng - _Disabled by default. Useful if the camera is region-locked._
   - The possibility to disable all the cloud features while keeping the RTSP stream.
 
@@ -110,7 +110,7 @@ Alternative way:
 
 </p></details>
 
-3. Get the correct firmware files for your camera from the latest baseline release link: https://github.com/alienatedsec/yi-hack-v5/releases/tag/0.4.3
+3. Get the correct firmware files for your camera from the latest baseline release link: https://github.com/alienatedsec/yi-hack-v5/releases/tag/0.4.5
 
 4. Save both files `rootfs_xx` and `home_xx`, and the `yi-hack-v5` folder on the root path of the microSD card.
 

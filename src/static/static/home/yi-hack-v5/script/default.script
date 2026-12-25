@@ -1,6 +1,6 @@
 #!/bin/sh
 
-# 0.4.1
+# 0.4.4
 
 # udhcpc script edited by Tim Riker <Tim@Rikers.org>
 
@@ -89,12 +89,15 @@ case "$1" in
                                 if [ "$interface" == "eth0" ]; then
                                   echo "$i" >> "/tmp/dns0"
                                 else
-                                  echo "nameserver $1" >> "/tmp/resolv.conf"
                                   echo "$i" >> "/tmp/dns1"
                                 fi
                         done
                         echo "Set DNS config"
                         mv $RESOLV_CONF-$$ $RESOLV_CONF
+                        # uClibc's resolver reads /etc/resolv.conf, which stock never
+                        # creates; without this mirror hostname-based ntpd (and the
+                        # GitHub upgrade path, which resolves github.com) fail
+                        cp $RESOLV_CONF /etc/resolv.conf 2>/dev/null
                         echo $subnet > /tmp/mask
                         #echo "DHCP over,send msg to netmgmt"
                         #/home/sendMq 0x80 0x1 0x1ffe 0x1 &
