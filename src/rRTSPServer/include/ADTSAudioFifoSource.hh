@@ -21,6 +21,8 @@ along with this library; if not, write to the Free Software Foundation, Inc.,
 #ifndef _ADTS_AUDIO_FIFO_SOURCE_HH
 #define _ADTS_AUDIO_FIFO_SOURCE_HH
 
+#include "FifoPresentationClock.hh"
+
 #ifndef _FRAMED_FILE_SOURCE_HH
 #include "FramedFileSource.hh"
 #endif
@@ -29,6 +31,8 @@ class ADTSAudioFifoSource: public FramedFileSource {
 public:
   static ADTSAudioFifoSource* createNew(UsageEnvironment& env,
 				       char const* fileName);
+
+  static void resumeAfterIdle(void* source);
 
   unsigned samplingFrequency() const { return fSamplingFrequency; }
   unsigned numChannels() const { return fNumChannels; }
@@ -57,6 +61,7 @@ private:
   unsigned fuSecsPerFrame;
   char fConfigStr[5];
   Boolean fHaveStartedReading;
+  FifoPresentationClock fFifoClock;
 };
 
 #endif

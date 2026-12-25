@@ -1,0 +1,87 @@
+--- live.ori/BasicUsageEnvironment/DelayQueue.cpp
++++ live/BasicUsageEnvironment/DelayQueue.cpp
+@@ -19,6 +19,7 @@
+ // Implementation
+ 
+ #include "DelayQueue.hh"
++#include "MonotonicTimer.hh"
+ #include "GroupsockHelper.hh"
+ 
+ static const int MILLION = 1000000;
+@@ -222,7 +223,7 @@
+ _EventTime TimeNow() {
+   struct timeval tvNow;
+ 
+-  gettimeofday(&tvNow, NULL);
++  getMonotonicTimerTime(tvNow);
+ 
+   return _EventTime(tvNow.tv_sec, tvNow.tv_usec);
+ }
+--- live.ori/liveMedia/MultiFramedRTPSink.cpp
++++ live/liveMedia/MultiFramedRTPSink.cpp
+@@ -20,6 +20,7 @@
+ // Implementation
+ 
+ #include "MultiFramedRTPSink.hh"
++#include "MonotonicTimer.hh"
+ #include "GroupsockHelper.hh"
+ 
+ ////////// MultiFramedRTPSink //////////
+@@ -241,7 +242,7 @@
+ 		     unsigned durationInMicroseconds) {
+   if (fIsFirstPacket) {
+     // Record the fact that we're starting to play now:
+-    gettimeofday(&fNextSendTime, NULL);
++    getMonotonicTimerTime(fNextSendTime);
+   }
+ 
+   fMostRecentPresentationTime = presentationTime;
+@@ -429,7 +430,7 @@
+     // is due to start playing, then make sure that we wait this long before
+     // sending the next packet.
+     struct timeval timeNow;
+-    gettimeofday(&timeNow, NULL);
++    getMonotonicTimerTime(timeNow);
+     int secsDiff = fNextSendTime.tv_sec - timeNow.tv_sec;
+     int64_t uSecondsToGo = secsDiff*1000000 + (fNextSendTime.tv_usec - timeNow.tv_usec);
+     if (uSecondsToGo < 0 || secsDiff < 0) { // sanity check: Make sure that the time-to-delay is non-negative:
+--- live.ori/liveMedia/RTCP.cpp
++++ live/liveMedia/RTCP.cpp
+@@ -19,6 +19,7 @@
+ // Implementation
+ 
+ #include "RTCP.hh"
++#include "MonotonicTimer.hh"
+ #include "GroupsockHelper.hh"
+ #include "rtcp_from_spec.h"
+ #if defined(__WIN32__) || defined(_WIN32) || defined(_QNX4)
+@@ -112,7 +113,7 @@
+ 
+ static double dTimeNow() {
+     struct timeval timeNow;
+-    gettimeofday(&timeNow, NULL);
++    getMonotonicTimerTime(timeNow);
+     return (double) (timeNow.tv_sec + timeNow.tv_usec/1000000.0);
+ }
+ 
+--- /dev/null
++++ live/UsageEnvironment/include/MonotonicTimer.hh
+@@ -0,0 +1,18 @@
++#ifndef _MONOTONIC_TIMER_HH
++#define _MONOTONIC_TIMER_HH
++
++#include <sys/time.h>
++#include <time.h>
++
++// Use for relative deadlines. RTP/RTCP wall-clock timestamps are separate.
++inline void getMonotonicTimerTime(struct timeval& result) {
++  struct timespec time;
++  if (clock_gettime(CLOCK_MONOTONIC, &time) == 0) {
++    result.tv_sec = time.tv_sec;
++    result.tv_usec = time.tv_nsec / 1000;
++  } else {
++    gettimeofday(&result, NULL);
++  }
++}
++
++#endif

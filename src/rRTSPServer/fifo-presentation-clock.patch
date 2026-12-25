@@ -1,0 +1,330 @@
+--- live.ori/config.linux-cross
++++ live/config.linux-cross
+@@ -12,6 +12,6 @@
+ LIBRARY_LINK =		$(AR) cr 
+ LIBRARY_LINK_OPTS =	
+ LIB_SUFFIX =			a
+-LIBS_FOR_CONSOLE_APPLICATION =
++LIBS_FOR_CONSOLE_APPLICATION = -lrt
+ LIBS_FOR_GUI_APPLICATION =
+ EXE =
+--- live.ori/liveMedia/H264or5VideoStreamFramer.cpp
++++ live/liveMedia/H264or5VideoStreamFramer.cpp
+@@ -82,7 +82,7 @@
+     fInsertAccessUnitDelimiters(insertAccessUnitDelimiters),
+     fLastSeenVPS(NULL), fLastSeenVPSSize(0),
+     fLastSeenSPS(NULL), fLastSeenSPSSize(0),
+-    fLastSeenPPS(NULL), fLastSeenPPSSize(0) {
++    fLastSeenPPS(NULL), fLastSeenPPSSize(0), fUseFifoClock(false) {
+   fParser = createParser
+     ? new H264or5VideoStreamParser(hNumber, this, inputSource, includeStartCodeInOutput)
+     : NULL;
+@@ -129,6 +129,10 @@
+ void H264or5VideoStreamFramer::setPresentationTime() {
+   if (fPresentationTimeBase.tv_sec == 0 && fPresentationTimeBase.tv_usec == 0) {
+     // Set to the current time:
++#ifndef PRES_TIME_CLOCK
++    if (fUseFifoClock) fFifoClock.start(fPresentationTimeBase);
++    else
++#endif
+     gettimeofday(&fPresentationTimeBase, NULL);
+     fNextPresentationTime = fPresentationTimeBase;
+   }
+@@ -1198,6 +1202,11 @@
+ #ifndef PRES_TIME_CLOCK
+       nextPT.tv_sec += (long)nextSecsIncrement;
+       nextPT.tv_usec = (long)((nextFraction - nextSecsIncrement)*1000000);
++
++      // At this point the parser has already reached the next picture.
++      if (usingSource()->fUseFifoClock) {
++        usingSource()->fFifoClock.recover(nextPT, (int64_t)(1000000.0 / usingSource()->fFrameRate));
++      }
+ #else
+       // Use system clock to set presentation time
+       gettimeofday(&nextPT, NULL);
+--- live.ori/liveMedia/RTCP.cpp
++++ live/liveMedia/RTCP.cpp
+@@ -1033,9 +1033,9 @@
+ 
+   // Now, add the 'sender info' for our sink
+ 
+-  // Insert the NTP and RTP timestamps for the 'wallclock time':
++  // Sample one clock for both the NTP and RTP parts of this report.
+   struct timeval timeNow;
+-  gettimeofday(&timeNow, NULL);
++  fSink->getMediaClockTime(timeNow);
+   fOutBuf->enqueueWord(timeNow.tv_sec + 0x83AA7E80);
+       // NTP timestamp most-significant word (1970 epoch -> 1900 epoch)
+   double fractionalPart = (timeNow.tv_usec/15625.0)*0x04000000; // 2^32/10^6
+--- live.ori/liveMedia/RTPSink.cpp
++++ live/liveMedia/RTPSink.cpp
+@@ -19,6 +19,7 @@
+ // Implementation
+ 
+ #include "RTPSink.hh"
++#include "FifoPresentationClock.hh"
+ #include "Base64.hh"
+ #include "GroupsockHelper.hh"
+ 
+@@ -53,7 +54,7 @@
+     fRTPPayloadType(rtpPayloadType),
+     fPacketCount(0), fOctetCount(0), fTotalOctetCount(0),
+     fMIKEYState(NULL), fCrypto(NULL),
+-    fTimestampFrequency(rtpTimestampFrequency), fNextTimestampHasBeenPreset(False), fEnableRTCPReports(True),
++    fTimestampFrequency(rtpTimestampFrequency), fNextTimestampHasBeenPreset(False), fUseFifoClock(False), fEnableRTCPReports(True),
+     fNumChannels(numChannels), fEstimatedBitrate(0) {
+   fRTPPayloadFormatName
+     = strDup(rtpPayloadFormatName == NULL ? "???" : rtpPayloadFormatName);
+@@ -70,6 +71,7 @@
+ }
+ 
+ RTPSink::~RTPSink() {
++  if (fUseFifoClock) FifoPresentationClock::releaseEpoch();
+   delete fTransmissionStatsDB;
+   delete[] (char*)fRTPPayloadFormatName;
+   delete fCrypto; delete fMIKEYState;
+@@ -101,6 +103,17 @@
+   return rtpTimestamp;
+ }
+ 
++void RTPSink::useFifoPresentationClock() {
++  if (fUseFifoClock) return;
++  fUseFifoClock = True;
++  FifoPresentationClock::retainEpoch();
++}
++
++void RTPSink::getMediaClockTime(struct timeval& now) const {
++  if (fUseFifoClock) FifoPresentationClock::currentTime(now);
++  else gettimeofday(&now, NULL);
++}
++
+ u_int32_t RTPSink::presetNextTimestamp(Boolean allowRebase) {
+   if (!allowRebase) {
+     // Reuse the running RTP clock when a client joins a shared stream.
+@@ -109,10 +122,12 @@
+   }
+ 
+   struct timeval timeNow;
+-  gettimeofday(&timeNow, NULL);
++  getMediaClockTime(timeNow);
+ 
+   u_int32_t tsNow = convertToRTPTimestamp(timeNow);
+-  if (allowRebase && !groupsockBeingUsed().hasMultipleDestinations()) {
++  // A FIFO sink uses one epoch for RTP-Info, media and Sender Reports.
++  // Keep the random base stable even between the first report and packet.
++  if (!fUseFifoClock && allowRebase && !groupsockBeingUsed().hasMultipleDestinations()) {
+     // Don't adjust the timestamp stream if we already have another destination ongoing
+     fTimestampBase = tsNow;
+     fNextTimestampHasBeenPreset = True;
+--- live.ori/liveMedia/StreamReplicator.cpp
++++ live/liveMedia/StreamReplicator.cpp
+@@ -52,7 +52,8 @@
+ 
+ StreamReplicator::StreamReplicator(UsageEnvironment& env, FramedSource* inputSource, Boolean deleteWhenLastReplicaDies)
+   : Medium(env),
+-    fInputSource(inputSource), fDeleteWhenLastReplicaDies(deleteWhenLastReplicaDies), fInputSourceHasClosed(False),
++    fInputSource(inputSource), fInputResumeHandler(NULL), fInputResumeData(NULL),
++    fDeleteWhenLastReplicaDies(deleteWhenLastReplicaDies), fInputSourceHasClosed(False),
+     fNumReplicas(0), fNumActiveReplicas(0), fNumDeliveriesMadeSoFar(0),
+     fFrameIndex(0), fPrimaryReplica(NULL), fReplicasAwaitingCurrentFrame(NULL), fReplicasAwaitingNextFrame(NULL) {
+ }
+@@ -75,7 +76,9 @@
+   if (replica->fFrameIndex == -1) {
+     // This replica had stopped playing (or had just been created), but is now actively reading.  Note this:
+     replica->fFrameIndex = fFrameIndex;
+-    ++fNumActiveReplicas;
++    if (fNumActiveReplicas++ == 0 && fInputResumeHandler != NULL) {
++      (*fInputResumeHandler)(fInputResumeData);
++    }
+   }
+ 
+   if (fPrimaryReplica == NULL) {
+--- /dev/null
++++ live/liveMedia/include/FifoPresentationClock.hh
+@@ -0,0 +1,109 @@
++#ifndef _FIFO_PRESENTATION_CLOCK_HH
++#define _FIFO_PRESENTATION_CLOCK_HH
++
++#include <stdint.h>
++#include <sys/time.h>
++#include <time.h>
++
++// FIFO media carries cadence, but no capture time. Give AAC and H.264
++// in the same process one epoch and a clock unaffected by wall-time steps.
++class FifoPresentationClock {
++public:
++  FifoPresentationClock() : fLastArrivalUs(-1), fWindowStartUs(0), fRegularIntervals(0) {}
++
++  // Active FIFO sinks share an epoch. Refresh it when the last sink is
++  // gone so a new session starts from the current wall clock.
++  static void retainEpoch() {
++    Epoch& epoch = sharedEpoch();
++    if (epoch.users++ == 0) epoch.valid = false;
++  }
++
++  static void releaseEpoch() { --sharedEpoch().users; }
++
++  static void currentTime(struct timeval& pts) {
++    int64_t arrivalUs, clockUs;
++    if (sample(arrivalUs, clockUs)) setTime(pts, clockUs);
++    else gettimeofday(&pts, NULL);
++  }
++
++  void start(struct timeval& pts) {
++    int64_t clockUs;
++    fLastArrivalUs = -1;
++    fRegularIntervals = 0;
++    if (sample(fLastArrivalUs, clockUs)) {
++      setTime(pts, clockUs);
++    } else {
++      gettimeofday(&pts, NULL);
++    }
++  }
++
++  void recover(struct timeval& pts, int64_t periodUs) {
++    int64_t arrivalUs, clockUs;
++    if (!sample(arrivalUs, clockUs)) {
++      fLastArrivalUs = -1;
++      fRegularIntervals = 0;
++      return;
++    }
++
++    int64_t intervalUs = arrivalUs - fLastArrivalUs;
++    bool regularCadence = false;
++    if (fLastArrivalUs >= 0 && periodUs > 0 &&
++        intervalUs > periodUs / 4 && intervalUs <= 2 * periodUs) {
++      if (fRegularIntervals == 0) fWindowStartUs = fLastArrivalUs;
++      if (++fRegularIntervals == 6) {
++        regularCadence = arrivalUs - fWindowStartUs >= 6 * periodUs;
++        fRegularIntervals = 0;
++      }
++    } else {
++      fRegularIntervals = 0;
++    }
++    fLastArrivalUs = arrivalUs;
++
++    // Judge cadence over several frames: a backlog can drain only slightly
++    // faster than nominal, and individual arrival intervals can be jittery.
++    // Leave timestamps alone while media is catching up on its own.
++    int64_t ptsUs = pts.tv_sec * 1000000LL + pts.tv_usec;
++    if (regularCadence && clockUs - ptsUs > 2 * periodUs) {
++      setTime(pts, clockUs);
++    }
++  }
++
++private:
++  struct Epoch {
++    Epoch() : offsetUs(0), users(0), valid(false) {}
++    int64_t offsetUs;
++    unsigned users;
++    bool valid;
++  };
++
++  static Epoch& sharedEpoch() {
++    static Epoch epoch;
++    return epoch;
++  }
++
++  static bool sample(int64_t& arrivalUs, int64_t& clockUs) {
++    struct timespec now;
++    if (clock_gettime(CLOCK_MONOTONIC, &now) != 0) return false;
++    arrivalUs = now.tv_sec * 1000000LL + now.tv_nsec / 1000;
++    Epoch& epoch = sharedEpoch();
++    if (!epoch.valid) {
++      struct timeval wall;
++      if (gettimeofday(&wall, NULL) != 0) return false;
++      epoch.offsetUs = wall.tv_sec * 1000000LL + wall.tv_usec - arrivalUs;
++      epoch.valid = true;
++    }
++    clockUs = epoch.offsetUs + arrivalUs;
++    return epoch.valid;
++  }
++
++  static void setTime(struct timeval& pts, int64_t us) {
++    pts.tv_sec = us / 1000000;
++    pts.tv_usec = us % 1000000;
++  }
++
++  int64_t fLastArrivalUs;
++  int64_t fWindowStartUs;
++  unsigned fRegularIntervals;
++};
++
++#endif
+--- live.ori/liveMedia/include/H264or5VideoStreamFramer.hh
++++ live/liveMedia/include/H264or5VideoStreamFramer.hh
+@@ -21,12 +21,16 @@
+ #ifndef _H264_OR_5_VIDEO_STREAM_FRAMER_HH
+ #define _H264_OR_5_VIDEO_STREAM_FRAMER_HH
+ 
++#include "FifoPresentationClock.hh"
++
+ #ifndef _MPEG_VIDEO_STREAM_FRAMER_HH
+ #include "MPEGVideoStreamFramer.hh"
+ #endif
+ 
+ class H264or5VideoStreamFramer: public MPEGVideoStreamFramer {
+ public:
++  void useFifoPresentationClock() { fUseFifoClock = true; }
++
+   void getVPSandSPSandPPS(u_int8_t*& vps, unsigned& vpsSize,
+ 			  u_int8_t*& sps, unsigned& spsSize,
+ 			  u_int8_t*& pps, unsigned& ppsSize) const {
+@@ -80,6 +84,8 @@
+   u_int8_t* fLastSeenPPS;
+   unsigned fLastSeenPPSSize;
+   struct timeval fNextPresentationTime; // the presentation time to be used for the next NAL unit to be parsed/delivered after this
++  bool fUseFifoClock;
++  FifoPresentationClock fFifoClock;
+   friend class H264or5VideoStreamParser; // hack
+ };
+ 
+--- live.ori/liveMedia/include/RTPSink.hh
++++ live/liveMedia/include/RTPSink.hh
+@@ -65,6 +65,7 @@
+       // optional SDP line (e.g. a=fmtp:...)
+ 
+   u_int16_t currentSeqNo() const { return fSeqNo; }
++  void useFifoPresentationClock();
+   u_int32_t presetNextTimestamp(Boolean allowRebase = True);
+       // ensures that the next timestamp to be used will correspond to
+       // the current 'wall clock' time.
+@@ -115,6 +116,7 @@
+   // used by RTCP:
+   friend class RTCPInstance;
+   friend class RTPTransmissionStats;
++  void getMediaClockTime(struct timeval& now) const;
+   u_int32_t convertToRTPTimestamp(struct timeval tv);
+   unsigned packetCount() const {return fPacketCount;}
+   unsigned octetCount() const {return fOctetCount;}
+@@ -139,6 +141,7 @@
+   u_int32_t fSSRC, fTimestampBase;
+   unsigned fTimestampFrequency;
+   Boolean fNextTimestampHasBeenPreset;
++  Boolean fUseFifoClock;
+   Boolean fEnableRTCPReports; // whether RTCP "SR" reports should be sent for this sink (default: True)
+   char const* fRTPPayloadFormatName;
+   unsigned fNumChannels;
+--- live.ori/liveMedia/include/StreamReplicator.hh
++++ live/liveMedia/include/StreamReplicator.hh
+@@ -43,6 +43,11 @@
+ 
+   FramedSource* inputSource() const { return fInputSource; }
+ 
++  void setInputResumeHandler(TaskFunc* handler, void* data) {
++    fInputResumeHandler = handler;
++    fInputResumeData = data;
++  }
++
+   // Call before destruction if you want to prevent the destructor from closing the input source
+   void detachInputSource() { fInputSource = NULL; }
+ 
+@@ -73,6 +78,8 @@
+ 
+ private:
+   FramedSource* fInputSource;
++  TaskFunc* fInputResumeHandler;
++  void* fInputResumeData;
+   Boolean fDeleteWhenLastReplicaDies, fInputSourceHasClosed; 
+   unsigned fNumReplicas, fNumActiveReplicas, fNumDeliveriesMadeSoFar;
+   int fFrameIndex; // 0 or 1; used to figure out if a replica is requesting the current frame, or the next frame
