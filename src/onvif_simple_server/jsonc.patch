@@ -19,7 +19,7 @@ index 40f835c..ea8abfe 100644
 -INCLUDE = -ffunction-sections -fdata-sections
 -LIBS_O = -Wl,--gc-sections -ltomcrypt -lz -ljson-c -lpthread -lrt
 -LIBS_N = -Wl,--gc-sections -ltomcrypt -ljson-c -lpthread -lrt
-+INCLUDE = -ffunction-sections -fdata-sections -std=c99 -I$(JSONC_DIR)/include
++INCLUDE = -ffunction-sections -fdata-sections -std=gnu99 -I$(JSONC_DIR)/include
 +LIBS_O = -Wl,--gc-sections -ltomcrypt -lz -ljson-c -lpthread -lrt -L$(JSONC_DIR)/lib
 +LIBS_N = -Wl,--gc-sections -ltomcrypt -ljson-c -lpthread -lrt -L$(JSONC_DIR)/lib
  endif
