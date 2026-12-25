@@ -1,0 +1,33 @@
+#!/bin/bash
+
+#
+#  This file is part of yi-hack-v5 (https://github.com/alienatedsec/yi-hack-v5).
+#  Copyright (c) 2018-2019 Davide Maggioni.
+#  Copyright (c) 2021 alienatedsec.
+#  Copyright (c) 2026 Lino Barreca (hwsnap, yi-hack-v6).
+#
+#  This program is free software: you can redistribute it and/or modify
+#  it under the terms of the GNU General Public License as published by
+#  the Free Software Foundation, version 3.
+#
+#  This program is distributed in the hope that it will be useful, but
+#  WITHOUT ANY WARRANTY; without even the implied warranty of
+#  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU
+#  General Public License for more details.
+#
+#  You should have received a copy of the GNU General Public License
+#  along with this program. If not, see <http://www.gnu.org/licenses/>.
+#
+
+SCRIPT_DIR=$(cd `dirname $0` && pwd)
+cd $SCRIPT_DIR
+
+# compile.hwsnap exits without producing a binary when the MPP SDK is missing.
+if [ ! -f ./_install/bin/hwsnap ]; then
+    echo "hwsnap: no binary to install (SDK missing) - skipping."
+    exit 0
+fi
+
+mkdir -p ../../build/home/yi-hack-v5/ || exit 1
+
+rsync -av ./_install/* ../../build/home/yi-hack-v5/ || exit 1

@@ -1,6 +1,6 @@
 #!/bin/sh
 
-# 0.4.1
+# 0.4.5
 
 CONF_FILE="etc/system.conf"
 
@@ -23,6 +23,21 @@ get_config()
 
 export LD_LIBRARY_PATH=/lib:/usr/lib:/home/lib:/home/app/locallib:/home/hisiko/hisilib:/tmp/sd/yi-hack-v5/lib:/home/yi-hack-v5/lib
 export PATH=/usr/bin:/usr/sbin:/bin:/sbin:/home/base/tools:/home/yi-hack-v5/bin:/home/app/localbin:/home/base:/tmp/sd/yi-hack-v5/bin:/tmp/sd/yi-hack-v5/sbin:/tmp/sd/yi-hack-v5/usr/bin:/tmp/sd/yi-hack-v5/usr/sbin:/home/yi-hack-v5/sbin
+
+# The stock ld-uClibc only searches /lib by default (there is no /usr/lib on
+# this board), and dropbear/cron sessions do not inherit LD_LIBRARY_PATH, so
+# ipc_cmd/ipc_read fail with "can't load library 'libpthread.so.0'" unless a
+# parent exported the env. /lib must keep resolving even when the SD card is
+# absent (the SD tree then does not exist), so prefer the persistent /home/lib
+# copy and fall back to the SD install tree. Re-asserted every boot so a stale
+# link (e.g. pointing at a since-removed SD path) is repaired.
+for _l in libpthread librt libdl; do
+    if [ -f "/home/lib/${_l}-0.9.33.2.so" ]; then
+        ln -sf "/home/lib/${_l}-0.9.33.2.so" "/lib/${_l}.so.0"
+    elif [ -f "$YI_HACK_PREFIX/lib/${_l}-0.9.33.2.so" ]; then
+        ln -sf "$YI_HACK_PREFIX/lib/${_l}-0.9.33.2.so" "/lib/${_l}.so.0"
+    fi
+done
 
 #if [ ! -L "/var/run/utmp" ]; then
 #  ln -sf /dev/null /var/run/utmp
@@ -96,6 +111,20 @@ fi
 # Update cloudAPI if necessary
 if [[ "$(grep -m 3 -n '' /home/app/cloudAPI | tail -n 1 | cut -d ':' -f 2 | cut -c 3-)" != "$(grep -m 3 -n '' $YI_HACK_PREFIX/script/cloudAPI | tail -n 1 | cut -d ':' -f 2 | cut -c 3-)" ]]; then
   cp -f $YI_HACK_PREFIX/script/cloudAPI /home/app/
+fi
+
+# Update default.script if necessary. It runs from /home/app (the udhcpc -s
+# target), which is only written at first install, so package upgrades would
+# never propagate changes to it otherwise.
+if [ -f /home/app/script/default.script ]; then
+    if [ "$(md5sum $YI_HACK_PREFIX/script/default.script | cut -d' ' -f1)" != \
+         "$(md5sum /home/app/script/default.script | cut -d' ' -f1)" ]; then
+        cp -f $YI_HACK_PREFIX/script/default.script /home/app/script/
+    fi
+    # Belt and braces: on the first boot after an upgrade the first DHCP
+    # event already ran the old script; mirror what it wrote so hostname
+    # resolution (ntpd) works this boot without waiting for the next event.
+    [ -f /tmp/resolv.conf ] && cp /tmp/resolv.conf /etc/resolv.conf 2>/dev/null
 fi
 
 # Manual Wi-Fi config
@@ -174,10 +203,19 @@ if [ ! -d "/home/yi-hack-v5/lib" ]; then
         cp -a /tmp/sd/yi-hack-v5/lib/. /home/yi-hack-v5/lib/
 fi
 
-# Version Firmware Check
+# Version Firmware Check - the flashed baseline (rootfs and home partitions)
+# must be 0.4.1 or newer; older flashes lack the modifications the hack needs.
 if [ -f "/home/yi-hack-v5/version" ]; then
   version=$(cat /home/yi-hack-v5/version)
-  if [[ "$version" != "0.4.1" ]]; then
+  # Strip a pre-release letter suffix (0.4.3b -> 0.4.3) before the numeric
+  # parse: busybox printf reads a non-numeric patch field as 0.
+  B_VERSION=$(echo $version | sed 's/[^0-9.]//g')
+  B_MAJOR=$(echo $B_VERSION | cut -d'.' -f1)
+  B_MINOR=$(echo $B_VERSION | cut -d'.' -f2)
+  B_PATCH=$(echo $B_VERSION | cut -d'.' -f3)
+  BASELINE_NUM=$(printf "%03d%03d%03d" $B_MAJOR $B_MINOR $B_PATCH)
+  MIN_BASELINE_NUM=$(printf "%03d%03d%03d" 0 4 1)
+  if [ "$BASELINE_NUM" -lt "$MIN_BASELINE_NUM" ]; then
     echo "Your baseline $version (rootfs and home partitions) is incorrect. Ignore if you are using a pre-release version. Please refer to https://github.com/alienatedsec/yi-hack-v5/discussions/267"
     echo "Your baseline $version (rootfs and home partitions) is incorrect, Ignore if you are using a pre-release version. Please refer to https://github.com/alienatedsec/yi-hack-v5/discussions/267" > "/tmp/sd/hackerror.txt"
   fi
@@ -189,6 +227,19 @@ fi
 if [[ $(get_config NTPD) == "yes" ]] ; then
     # Wait until all the other processes have been initialized
     sleep 5 && ntpd -p $(get_config NTP_SERVER) &
+fi
+
+# Before the Yi apps start: a firmware update started from the Yi App must not
+# overwrite the hack. Nothing is written to the flash, so "no" undoes it on reboot.
+if [[ $(get_config BLOCK_YI_OTA) == "yes" ]] ; then
+    if [ -f /home/app/upgrade_firmware ] && [ -f $YI_HACK_PREFIX/script/upgrade_firmware_blocked ]; then
+        mount --bind $YI_HACK_PREFIX/script/upgrade_firmware_blocked /home/app/upgrade_firmware
+    fi
+    # A directory with the update file name keeps the package off the SD
+    # shortcut: home_h30m is the yi_outdoor name, other models rely on the bind mount only
+    [ -d /tmp/sd/home_h30m ] || { rm -f /tmp/sd/home_h30m; mkdir /tmp/sd/home_h30m; }
+else
+    rmdir /tmp/sd/home_h30m 2>/dev/null
 fi
 
 # Speaker audio control (must run before the camera app is started)
@@ -269,9 +320,8 @@ mkdir -p $YI_HACK_PREFIX/etc/dropbear
     dropbear -R -B
 fi
 
-mqttv4 &
-
 if [[ $(get_config MQTT) == "yes" ]] ; then
+    mqttv4 -t local &
     mqtt-config &
     $YI_HACK_PREFIX/script/conf2mqtt.sh &
 fi
@@ -284,12 +334,19 @@ if [[ $HTTPD_PORT != "80" ]] ; then
     D_HTTPD_PORT=:$HTTPD_PORT
 fi
 
+# Snapshot mode (system.conf SNAPSHOT): yes = software (imggrabber),
+# hw = hardware (hwsnap, MPP VENC JPEG grab), no = disabled.
+# The flag files gate the capture binaries directly; keep them in sync.
 if [[ $(get_config SNAPSHOT) == "no" ]] ; then
     touch /tmp/snapshot.disabled
+else
+    rm -f /tmp/snapshot.disabled
 fi
 
 if [[ $(get_config SNAPSHOT_LOW) == "yes" ]] ; then
     touch /tmp/snapshot.low
+else
+    rm -f /tmp/snapshot.low
 fi
 
 RRTSP_MODEL=$MODEL_SUFFIX
@@ -351,6 +408,12 @@ if [[ $(get_config ONVIF) == "yes" ]] ; then
         ONVIF_NETIF="wlan0"
     else
         ONVIF_NETIF="eth0"
+    fi
+    # Stable device UID for ONVIF/WS-Discovery (#107): user-configurable,
+    # falls back to the camera serial number so it never changes between boots.
+    ONVIF_UID=$(get_config ONVIF_UID)
+    if [ -z "$ONVIF_UID" ]; then
+        ONVIF_UID="$SERIAL_NUMBER"
     fi
 
     ONVIF_SRVD_CONF="/tmp/onvif_simple_server.conf"
@@ -438,21 +501,31 @@ if [[ $(get_config ONVIF) == "yes" ]] ; then
     onvif_notify_server --conf_file $ONVIF_SRVD_CONF
 
     if [[ $(get_config ONVIF_WSDD) == "yes" ]] ; then
-        wsd_simple_server --pid_file /var/run/wsd_simple_server.pid --if_name $ONVIF_NETIF --xaddr "http://%s$D_HTTPD_PORT/onvif/device_service" -m yi_hack -n Yi
+        wsd_simple_server --pid_file /var/run/wsd_simple_server.pid --if_name $ONVIF_NETIF --xaddr "http://%s$D_HTTPD_PORT/onvif/device_service" -m $(hostname) -n Yi --uid $ONVIF_UID
     fi
 fi
 
 framefinder $MODEL_SUFFIX &
 
 # Add crontab
+# Build both entries in one write: the crontab file lives on persistent storage, so the
+# previous second rewrite clobbered a user-supplied CRONTAB with the FREE_SPACE entry
 CRONTAB=$(get_config CRONTAB)
 FREE_SPACE=$(get_config FREE_SPACE)
-mkdir -p /var/spool/cron/crontabs/
+CRONTAB_CONTENT=""
 if [ ! -z "$CRONTAB" ]; then
-    echo "$CRONTAB" > /var/spool/cron/crontabs/root
+    CRONTAB_CONTENT="$CRONTAB
+"
 fi
 if [ "$FREE_SPACE" != "0" ]; then
-    echo "0 * * * * /tmp/sd/yi-hack-v5/script/clean_records.sh $FREE_SPACE" > /var/spool/cron/crontabs/root
+    CRONTAB_CONTENT="${CRONTAB_CONTENT}0 * * * * /tmp/sd/yi-hack-v5/script/clean_records.sh $FREE_SPACE
+"
+fi
+mkdir -p /var/spool/cron/crontabs/
+if [ -n "$CRONTAB_CONTENT" ]; then
+    printf '%s' "$CRONTAB_CONTENT" > /var/spool/cron/crontabs/root
+else
+    rm -f /var/spool/cron/crontabs/root
 fi
 
 /usr/sbin/crond -c /var/spool/cron/crontabs/

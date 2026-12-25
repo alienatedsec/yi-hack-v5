@@ -22,6 +22,7 @@ along with this library; if not, write to the Free Software Foundation, Inc.,
 #include "ADTSAudioFifoServerMediaSubsession.hh"
 #include "ADTSAudioStreamDiscreteFramer.hh"
 #include "ADTSAudioFifoSource.hh"
+#include "presentationTime.hh"
 #include "MPEG4GenericRTPSink.hh"
 #include "FramedFilter.hh"
 
@@ -144,9 +145,10 @@ RTPSink* ADTSAudioFifoServerMediaSubsession
 ::createNewRTPSink(Groupsock* rtpGroupsock,
                    unsigned char rtpPayloadTypeIfDynamic,
                    FramedSource* inputSource) {
-  return MPEG4GenericRTPSink::createNew(envir(), rtpGroupsock,
-                                        rtpPayloadTypeIfDynamic,
-                                        fSamplingFrequency,
-                                        "audio", "AAC-hbr", fConfigStr,
-                                        fNumChannels);
+    RTPSink* sink = MPEG4GenericRTPSink::createNew(envir(), rtpGroupsock, rtpPayloadTypeIfDynamic,
+                                                   fSamplingFrequency, "audio", "AAC-hbr", fConfigStr, fNumChannels);
+#ifndef PRES_TIME_CLOCK
+    sink->useFifoPresentationClock();
+#endif
+    return sink;
 }

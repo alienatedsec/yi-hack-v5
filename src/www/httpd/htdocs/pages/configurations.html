@@ -63,6 +63,19 @@
                         </td>
                     </tr>
                     <tr class="row">
+                        <td>Block Yi App updates</td>
+                        <td>
+                            <label class="switch small">
+                                <input type="checkbox" data-key="BLOCK_YI_OTA"/>
+                                <span class="slider round"></span>
+                                <span class="switch-text"></span>
+                            </label>
+                            <span class="switch-description">
+                                Keep the Yi App working but ignore firmware updates started from it, so an update cannot overwrite the hack. Blocked attempts are logged in /tmp/sd/upgrade_blocked.log. (Requires a reboot).
+                            </span>
+                        </td>
+                    </tr>
+                    <tr class="row">
                         <td>RTSP</td>
                         <td>
                             <label class="switch small">
@@ -160,6 +173,15 @@
                         </td>
                     </tr>
                     <tr class="row">
+                        <td>ONVIF UID</td>
+                        <td>
+                            <input class="u-full-width" type="text" placeholder="" data-key="ONVIF_UID" id="ONVIF_UID"/>
+                            <span class="switch-description">
+                                Device UID advertised by ONVIF/WS-Discovery (default empty, camera serial number is used).
+                            </span>
+                        </td>
+                    </tr>
+                    <tr class="row">
                         <td>Enable/disable time OSD</td>
                         <td>
                             <label class="switch small">
@@ -197,14 +219,35 @@
                         <td>Snapshot</td>
                         <td>
                             <label class="switch small">
-                                <input type="checkbox" data-key="SNAPSHOT"/>
+                                <input type="checkbox" data-key="SPEAKER_AUDIO"/>
                                 <span class="slider round"></span>
                                 <span class="switch-text"></span>
                             </label>
                             <span class="switch-description">
-                                Enable snapshot feature.
+                                Enable or disable the camera alarm siren sound.
+                            </span>
+                            <br/>
+                            <span class="switch-description">
+                                <span class="strong">Note:</span> Disabling this will mute the deterrent alarm on outdoor cameras. Requires a reboot to take effect.
+                            </span>
+                        </td>
+                    </tr>
+                    <tr class="row">
+                        <td>Snapshot</td>
+                        <td>
+                            <div class="standard-select">
+                                <select data-key="SNAPSHOT" id="SNAPSHOT">
+                                    <option value="yes">Enabled (software)</option>
+                                    <option value="hw">Enabled (hardware, fast)</option>
+                                    <option value="no">Disabled</option>
+                                </select>
+                            </div>
+                            <span class="switch-description">
+                                Capture mode: software decodes the H.264 stream and re-encodes
+                                (slow, ~20s at 1080p); hardware grabs a ready-made JPEG from the
+                                chip's video encoder (fast, &lt;1s, requires the hwsnap binary).
                                 <br/>
-                                If you want to use this feature, enable swap file to avoid memory problems.
+                                For software mode, enable swap file to avoid memory problems.
                             </span>
                         </td>
                     </tr>
@@ -444,7 +487,7 @@
 # | | | | |<br/>
 # * * * * * &lt;command to execute&gt;<br/>
                             </span>
-                            <textarea class="u-full-width" rows="4" cols="50" data-key="CRONTAB" id="CRONTAB"/>
+                            <textarea class="u-full-width" rows="4" cols="50" data-key="CRONTAB" id="CRONTAB"></textarea>
                             <span class="switch-description">
                                 Insert here your scheduled process using crontab syntax.
                                 <br/>

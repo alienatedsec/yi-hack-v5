@@ -25,6 +25,7 @@ along with this library; if not, write to the Free Software Foundation, Inc.,
 #include "H264VideoStreamFramer.hh"
 #include "H264VideoStreamFramer.hh"
 #include "ByteStreamFifoSource.hh"
+#include "presentationTime.hh"
 
 H264VideoFifoServerMediaSubsession*
 H264VideoFifoServerMediaSubsession::createNew(UsageEnvironment& env,
@@ -111,12 +112,18 @@ FramedSource* H264VideoFifoServerMediaSubsession::createNewStreamSource(unsigned
     fFileSize = fileSource->fileSize();
 
     // Create a framer for the Video Elementary Stream:
-    return H264VideoStreamFramer::createNew(envir(), fileSource);
+    H264VideoStreamFramer* framer = H264VideoStreamFramer::createNew(envir(), fileSource);
+    framer->useFifoPresentationClock();
+    return framer;
 }
 
 RTPSink* H264VideoFifoServerMediaSubsession
 ::createNewRTPSink(Groupsock* rtpGroupsock,
                    unsigned char rtpPayloadTypeIfDynamic,
                    FramedSource* /*inputSource*/) {
-    return H264VideoRTPSink::createNew(envir(), rtpGroupsock, rtpPayloadTypeIfDynamic);
+    RTPSink* sink = H264VideoRTPSink::createNew(envir(), rtpGroupsock, rtpPayloadTypeIfDynamic);
+#ifndef PRES_TIME_CLOCK
+    sink->useFifoPresentationClock();
+#endif
+    return sink;
 }

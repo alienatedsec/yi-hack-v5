@@ -29,6 +29,7 @@
 #include <time.h>
 #include <unistd.h>
 #include <fcntl.h>
+#include <sys/ioctl.h>
 #include <sys/mman.h>
 #include <sys/time.h>
 #include <getopt.h>
@@ -163,6 +164,29 @@ long long current_timestamp() {
 void sigpipe_handler(int unused)
 {
     // Do nothing
+}
+
+// Write a whole AAC frame without waiting for the reader. rRTSPServer stops
+// reading while no client is connected and reads at playback speed afterwards,
+// so audio that falls behind would stay behind. After an overflow, skip frames
+// until the reader has emptied the fifo, then continue with the current one.
+static void write_audio_fifo(int fd, const unsigned char *frame,
+                             unsigned int length)
+{
+    static int overflow = 0;
+    int queued;
+
+    // Skip lengths below an ADTS header and writes that would not be atomic
+    if ((length < 7) || (length > PIPE_BUF)) return;
+
+    if (overflow) {
+        if ((ioctl(fd, FIONREAD, &queued) == 0) && (queued > 0)) return;
+        overflow = 0;
+    }
+
+    if ((write(fd, frame, length) < 0) && (errno == EAGAIN)) {
+        overflow = 1;
+    }
 }
 
 void* unlock_fifo_thread(void *data)
@@ -578,6 +602,10 @@ int main(int argc, char **argv) {
                 fprintf(stderr, "Cannot set size of fifo\n");
                 return -1;
             };
+            if (fcntl(fileno(fOut), F_SETFL, O_NONBLOCK) == -1) {
+                fprintf(stderr, "Cannot set fifo to non-blocking mode\n");
+                return -1;
+            }
         }
     }
 
@@ -752,8 +780,12 @@ int main(int argc, char **argv) {
                                 ((int) *(record_ptr + frame_length_offset));
                     if (debug) fprintf(stderr, "%lld - writing frame: frame_ts %u, frame_offset %d, frame_ptr %08x, frame_length %d\n", current_timestamp(), frame_ts, frame_offset, (unsigned int) frame_ptr, frame_length);
                     // Write the frame
-                    fwrite(frame_ptr, 1, frame_length, fOut);
-                    fflush(fOut);
+                    if (fifo == 1) {
+                        write_audio_fifo(fileno(fOut), frame_ptr, frame_length);
+                    } else {
+                        fwrite(frame_ptr, 1, frame_length, fOut);
+                        fflush(fOut);
+                    }
 
                     // Check if we are at the end of the table
                     if (current_frame == table_record_num - 1) {
