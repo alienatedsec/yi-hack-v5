@@ -108,10 +108,25 @@ fi
 PAIRS=/tmp/set_configs.$$.pairs
 echo "$POST_DATA" | jq -r '. | to_entries[] | select(.key != "HOSTNAME" and .key != "PROXYCHAINS_SERVERS") | "\(.key)\t\(.value | gsub("\n"; "\\n") | gsub("\t"; "\\t"))"' > "$PAIRS"
 
+# MOTION_IMAGE_DELAY (mqttv4.conf) keeps its validation: numeric, <= 5.0,
+# comma decimal separator accepted.
+MID_VAL=$(awk 'BEGIN{FS="\t"} $1 == "MOTION_IMAGE_DELAY" {print $2; exit}' "$PAIRS")
+if [ -n "$MID_VAL" ]; then
+    MID_OK=$(awk -v v="$MID_VAL" 'BEGIN{ gsub(/,/, ".", v); if (v+0 == v && v <= 5.0) print "ok" }')
+    if [ "$MID_OK" != "ok" ]; then
+        grep -v '^MOTION_IMAGE_DELAY' "$PAIRS" > "$PAIRS.tmp" || true
+        mv "$PAIRS.tmp" "$PAIRS"
+    else
+        MID_NORM=$(echo "$MID_VAL" | sed 's/,/./g')
+        sed -i "s/^MOTION_IMAGE_DELAY\t.*\$/MOTION_IMAGE_DELAY\t$MID_NORM/" "$PAIRS"
+    fi
+fi
+
 # TIMELAPSE_DT keeps its validation: drop the key if the value is bogus.
-DT_VAL=$(awk 'BEGIN{FS="\t"}' '$1 == "TIMELAPSE_DT" {print $2; exit}' "$PAIRS")
+DT_VAL=$(awk 'BEGIN{FS="\t"} $1 == "TIMELAPSE_DT" {print $2; exit}' "$PAIRS")
 if [ -n "$DT_VAL" ] && ! validateDT "$DT_VAL"; then
-    grep -v '^TIMELAPSE_DT' "$PAIRS" > "$PAIRS.tmp" && mv "$PAIRS.tmp" "$PAIRS"
+    grep -v '^TIMELAPSE_DT' "$PAIRS" > "$PAIRS.tmp" || true
+        mv "$PAIRS.tmp" "$PAIRS"
 fi
 
 TMPF="$CONF_FILE.tmp.$$"
@@ -159,7 +174,7 @@ if [ $? -ne 0 ] || [ ! -s "$TMPF" ]; then
 fi
 
 # TIMEZONE also lives in /etc/TZ
-TZ_VAL=$(awk 'BEGIN{FS="\t"}' '$1 == "TIMEZONE" {print $2; exit}' "$PAIRS")
+TZ_VAL=$(awk 'BEGIN{FS="\t"} $1 == "TIMEZONE" {print $2; exit}' "$PAIRS")
 if [ -n "$TZ_VAL" ]; then
     echo "$TZ_VAL" > /etc/TZ
 fi
