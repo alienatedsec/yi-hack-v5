@@ -210,21 +210,47 @@ else
         WM_FLAG=""
     fi
 
+    # Capture to a temp file first: only emit the header once the grab has
+    # succeeded. The old code printed the header before imggrabber ran, so
+    # a failed grab returned 200 with an empty body (#520).
+    TMPF=/tmp/.imggrabber.$$
+    if ! imggrabber -m $MODEL_SUFFIX $RES_FLAG $WM_FLAG > "$TMPF" 2>/dev/null; then
+        rm -f "$TMPF"
+        printf "Status: 503 Service Unavailable\r\n"
+        printf "Content-type: application/json\r\n\r\n"
+        printf "{\n"
+        printf "\"%s\":\"%s\"\n" "error" "true"
+        printf "}"
+        exit 0
+    fi
+    if [ ! -s "$TMPF" ]; then
+        rm -f "$TMPF"
+        printf "Status: 503 Service Unavailable\r\n"
+        printf "Content-type: application/json\r\n\r\n"
+        printf "{\n"
+        printf "\"%s\":\"%s\"\n" "error" "true"
+        printf "}"
+        exit 0
+    fi
+
     if [ "$REDIRECT" = "yes" ]; then
         if [ "$BASE64" = "yes" ]; then
-            imggrabber -m $MODEL_SUFFIX $RES_FLAG $WM_FLAG | base64 > /tmp/sd/record/$OUTPUT_FILE
+            base64 "$TMPF" > "/tmp/sd/record/$OUTPUT_FILE"
         else
-            imggrabber -m $MODEL_SUFFIX $RES_FLAG $WM_FLAG > /tmp/sd/record/$OUTPUT_FILE
+            cat "$TMPF" > "/tmp/sd/record/$OUTPUT_FILE"
         fi
+        rm -f "$TMPF"
         printf "Content-type: application/json\r\n\r\n"
         printf "{\n"
         printf "\"%s\":\"%s\"\n" "error" "false"
         printf "}"
     elif [ "$BASE64" = "yes" ]; then
         printf "Content-type: image/jpeg;base64\r\n\r\n"
-        imggrabber -m $MODEL_SUFFIX $RES_FLAG $WM_FLAG | base64
+        base64 "$TMPF"
+        rm -f "$TMPF"
     else
         printf "Content-type: image/jpeg\r\n\r\n"
-        imggrabber -m $MODEL_SUFFIX $RES_FLAG $WM_FLAG
+        cat "$TMPF"
+        rm -f "$TMPF"
     fi
 fi
