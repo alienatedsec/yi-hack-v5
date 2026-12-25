@@ -43,6 +43,9 @@
 
 #include "hi_comm_venc.h"
 #include "mpi_venc.h"
+#include "hi_comm_region.h"
+#include "mpi_region.h"
+#include <time.h>
 
 static long long now_ms(void)
 {
@@ -62,6 +65,155 @@ static void print_usage(char *progname)
     fprintf(stderr, "\t\tmax wait for the encoded picture (default 3000)\n");
     fprintf(stderr, "\t-d, --debug\n");
     fprintf(stderr, "\t\tprint timing/debug info to stderr\n");
+    fprintf(stderr, "\t-s, --timestamp\n");
+    fprintf(stderr, "\t\tburn a timestamp into the frame via an RGN overlay\n");
+}
+
+// ---------------------------------------------------------------------------
+// Timestamp overlay (RGN): burn "YYYY-MM-DD HH:MM:SS" into the frame via the
+// chip's OSD region engine, the same way rmm renders its own timestamp
+// (HI_MPI_RGN_Create + SetBitMap + AttachToChn on the VENC channel, before
+// StartRecvPicEx). The bitmap is ARGB1555: white glyphs, transparent ground.
+// A 5x7 font is all a timestamp needs (digits, colon, hyphen, space).
+// ---------------------------------------------------------------------------
+
+// 5x7 glyphs, rows top to bottom, bit 4 = leftmost column.
+static const unsigned char font_5x7[][7] = {
+    /* 0 */ {0x0e, 0x11, 0x13, 0x15, 0x19, 0x11, 0x0e},
+    /* 1 */ {0x04, 0x0c, 0x04, 0x04, 0x04, 0x04, 0x0e},
+    /* 2 */ {0x0e, 0x11, 0x01, 0x02, 0x04, 0x08, 0x1f},
+    /* 3 */ {0x0e, 0x11, 0x01, 0x06, 0x01, 0x11, 0x0e},
+    /* 4 */ {0x02, 0x06, 0x0a, 0x12, 0x1f, 0x02, 0x02},
+    /* 5 */ {0x1f, 0x10, 0x1e, 0x01, 0x11, 0x11, 0x0e},
+    /* 6 */ {0x06, 0x08, 0x10, 0x1e, 0x11, 0x11, 0x0e},
+    /* 7 */ {0x1f, 0x01, 0x02, 0x04, 0x08, 0x08, 0x08},
+    /* 8 */ {0x0e, 0x11, 0x11, 0x0e, 0x11, 0x11, 0x0e},
+    /* 9 */ {0x0e, 0x11, 0x11, 0x0f, 0x01, 0x02, 0x0c},
+    /* : */ {0x00, 0x04, 0x00, 0x00, 0x00, 0x04, 0x00},
+    /* - */ {0x00, 0x00, 0x00, 0x1f, 0x00, 0x00, 0x00},
+    /* sp */{0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00},
+};
+
+static const unsigned char *glyph_for(char c)
+{
+    if (c >= '0' && c <= '9') return font_5x7[c - '0'];
+    if (c == ':') return font_5x7[10];
+    if (c == '-') return font_5x7[11];
+    return font_5x7[12];
+}
+
+#define TS_SCALE 2
+#define TS_CELL_W  (5 * TS_SCALE + 2)   /* glyph + 2px gap */
+#define TS_CELL_H  (7 * TS_SCALE + 2)
+
+static HI_S32 ts_overlay_attach(VENC_CHN chn, RGN_HANDLE *out_handle,
+                                unsigned short **out_bitmap)
+{
+    char stamp[32];
+    time_t now = time(NULL);
+    struct tm *lt = localtime(&now);
+    if (lt == NULL) return -1;
+    snprintf(stamp, sizeof(stamp), "%04d-%02d-%02d %02d:%02d:%02d",
+             lt->tm_year + 1900, lt->tm_mon + 1, lt->tm_mday,
+             lt->tm_hour, lt->tm_min, lt->tm_sec);
+
+    HI_U32 w = (HI_U32)(strlen(stamp) * TS_CELL_W);
+    HI_U32 h = TS_CELL_H;
+    unsigned short *bmp = malloc(w * h * 2);
+    if (bmp == NULL) return -1;
+    memset(bmp, 0, w * h * 2);            /* transparent (alpha = 0) */
+    {
+        int ci, row, col, dy, dx;
+        for (ci = 0; stamp[ci]; ci++) {
+            const unsigned char *g = glyph_for(stamp[ci]);
+            for (row = 0; row < 7; row++)
+                for (col = 0; col < 5; col++) {
+                    if (!(g[row] & (0x10 >> col))) continue;
+                    for (dy = 0; dy < TS_SCALE; dy++)
+                        for (dx = 0; dx < TS_SCALE; dx++)
+                            bmp[(ci * TS_CELL_W + col * TS_SCALE + dx) +
+                                (row * TS_SCALE + dy) * w] = 0xFFFF;  /* opaque white */
+                }
+        }
+    }
+
+    RGN_ATTR_S attr;
+    memset(&attr, 0, sizeof(attr));
+    attr.enType = OVERLAY_RGN;
+    attr.unAttr.stOverlay.enPixelFmt = PIXEL_FORMAT_RGB_1555;
+    attr.unAttr.stOverlay.u32BgColor = 0;
+    attr.unAttr.stOverlay.stSize.u32Width = w;
+    attr.unAttr.stOverlay.stSize.u32Height = h;
+
+    /* Keep clear of the handles rmm uses for its own snapshot path (chn+3). */
+    RGN_HANDLE handle = 20 + chn;
+    HI_S32 ret = HI_MPI_RGN_Create(handle, &attr);
+    if (ret != HI_SUCCESS) {
+        free(bmp);
+        return ret;
+    }
+
+    BITMAP_S bitmap;
+    memset(&bitmap, 0, sizeof(bitmap));
+    bitmap.enPixelFormat = PIXEL_FORMAT_RGB_1555;
+    bitmap.u32Width = w;
+    bitmap.u32Height = h;
+    bitmap.pData = bmp;
+    ret = HI_MPI_RGN_SetBitMap(handle, &bitmap);
+    if (ret != HI_SUCCESS) {
+        HI_MPI_RGN_Destroy(handle);
+        free(bmp);
+        return ret;
+    }
+
+    MPP_CHN_S mchn;
+    memset(&mchn, 0, sizeof(mchn));
+    mchn.enModId = HI_ID_VENC;
+    mchn.s32DevId = 0;
+    mchn.s32ChnId = chn;
+
+    /* Bottom-left, clear of the subject's face in most shots. Fall back to
+     * the top-left corner if the channel geometry can't be read. */
+    HI_U32 y = 16;
+    {
+        VENC_CHN_ATTR_S chn_attr_v;
+        if (HI_MPI_VENC_GetChnAttr(chn, &chn_attr_v) == HI_SUCCESS &&
+            chn_attr_v.stVeAttr.stAttrMjpeg.u32PicHeight > h + 24)
+            y = chn_attr_v.stVeAttr.stAttrMjpeg.u32PicHeight - h - 8;
+    }
+
+    RGN_CHN_ATTR_S chn_attr;
+    memset(&chn_attr, 0, sizeof(chn_attr));
+    chn_attr.bShow = HI_TRUE;
+    chn_attr.enType = OVERLAY_RGN;
+    chn_attr.unChnAttr.stOverlayChn.stPoint.s32X = 16;
+    chn_attr.unChnAttr.stOverlayChn.stPoint.s32Y = (HI_S32)y;
+    chn_attr.unChnAttr.stOverlayChn.u32FgAlpha = 128;
+    chn_attr.unChnAttr.stOverlayChn.u32BgAlpha = 0;
+    chn_attr.unChnAttr.stOverlayChn.u32Layer = 0;
+
+    ret = HI_MPI_RGN_AttachToChn(handle, &mchn, &chn_attr);
+    if (ret != HI_SUCCESS) {
+        HI_MPI_RGN_Destroy(handle);
+        free(bmp);
+        return ret;
+    }
+
+    *out_handle = handle;
+    *out_bitmap = bmp;
+    return HI_SUCCESS;
+}
+
+static void ts_overlay_detach(RGN_HANDLE handle, unsigned short *bitmap, VENC_CHN chn)
+{
+    MPP_CHN_S mchn;
+    memset(&mchn, 0, sizeof(mchn));
+    mchn.enModId = HI_ID_VENC;
+    mchn.s32DevId = 0;
+    mchn.s32ChnId = chn;
+    HI_MPI_RGN_DetachFromChn(handle, &mchn);
+    HI_MPI_RGN_Destroy(handle);
+    free(bitmap);
 }
 
 int main(int argc, char **argv)
@@ -70,6 +222,9 @@ int main(int argc, char **argv)
     const char *out_file = NULL;
     int timeout_ms = 3000;
     int debug = 0;
+    int timestamp = 0;
+    RGN_HANDLE ts_handle = 0;
+    unsigned short *ts_bitmap = NULL;
 
     VENC_RECV_PIC_PARAM_S recv_param;
     VENC_CHN_STAT_S stat;
@@ -97,10 +252,11 @@ int main(int argc, char **argv)
             {"output",  required_argument, 0, 'o'},
             {"timeout", required_argument, 0, 't'},
             {"debug",   no_argument,       0, 'd'},
+            {"timestamp", no_argument,     0, 's'},
             {"help",    no_argument,       0, 'h'},
             {0, 0, 0, 0}
         };
-        int c = getopt_long(argc, argv, "c:o:t:dh", long_options, NULL);
+        int c = getopt_long(argc, argv, "c:o:t:dhs", long_options, NULL);
         if (c == -1) break;
 
         switch (c) {
@@ -108,6 +264,7 @@ int main(int argc, char **argv)
         case 'o': out_file = optarg; break;
         case 't': timeout_ms = atoi(optarg); break;
         case 'd': debug = 1; break;
+        case 's': timestamp = 1; break;
         case 'h':
         default:
             print_usage(argv[0]);
@@ -124,13 +281,21 @@ int main(int argc, char **argv)
 
     t0 = now_ms();
 
+    // Burn the timestamp into the frame before grabbing. A failure here is
+    // non-fatal: a plain frame is better than no frame.
+    if (timestamp) {
+        HI_S32 ret = ts_overlay_attach(chn, &ts_handle, &ts_bitmap);
+        if (ret != HI_SUCCESS && debug)
+            fprintf(stderr, "timestamp overlay attach failed: %#x (continuing without)\n", ret);
+    }
+
     // Ask the live pipeline for exactly one picture on the snap channel.
     memset(&recv_param, 0, sizeof(recv_param));
     recv_param.s32RecvPicNum = 1;
     ret = HI_MPI_VENC_StartRecvPicEx(chn, &recv_param);
     if (ret != HI_SUCCESS) {
         fprintf(stderr, "HI_MPI_VENC_StartRecvPicEx(%d) failed: %#x\n", chn, ret);
-        return 1;
+        goto out_stop;
     }
     started = 1;
 
@@ -202,6 +367,12 @@ int main(int argc, char **argv)
         fprintf(stderr, "HI_MPI_VENC_ReleaseStream(%d) failed: %#x\n", chn, ret);
     free(stream.pstPack);
 
+    // Frame is already captured; take the overlay back before writing output.
+    if (ts_bitmap) {
+        ts_overlay_detach(ts_handle, ts_bitmap, chn);
+        ts_bitmap = NULL;
+    }
+
     if (jpeg_buf == NULL) {
         fprintf(stderr, "malloc failed\n");
         goto out_stop;
@@ -231,6 +402,8 @@ int main(int argc, char **argv)
     exit_code = 0;
 
 out_stop:
+    if (ts_bitmap)
+        ts_overlay_detach(ts_handle, ts_bitmap, chn);
     if (started) {
         ret = HI_MPI_VENC_StopRecvPic(chn);
         if (ret != HI_SUCCESS)

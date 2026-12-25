@@ -11,8 +11,8 @@
 #                             straight from the chip's VENC encoder,
 #                             ~50-150ms)
 #
-# A timestamp watermark (watermark=yes) is applied by the standalone
-# `watermark` binary in hw mode, and by imggrabber itself (-w flag) in
+# A timestamp watermark (watermark=yes) is burned into the frame by hwsnap
+# itself via an RGN overlay in hw mode, and by imggrabber (-w flag) in
 # legacy mode, as before.
 #
 # Query parsing and config reads use shell builtins only (no per-request
@@ -122,8 +122,11 @@ if [ "$SNAPSHOT" = "hw" ]; then
     # is shared with rmm (cloud/app snapshots); a concurrent request can
     # steal the frame, so retry once.
     # -----------------------------------------------------------------------
-    if [ "$WATERMARK" = "yes" ] && ! command -v watermark >/dev/null 2>&1; then
-        WATERMARK="no"    # watermark binary not installed: serve the raw frame
+    # With WATERMARK=yes the timestamp is burned into the frame by hwsnap
+    # itself (RGN overlay, -s) - no separate watermark binary is needed.
+    HW_FLAGS=""
+    if [ "$WATERMARK" = "yes" ]; then
+        HW_FLAGS="-s"
     fi
 
     # Channel layout is model dependent: yi_home_1080p configures chn 2
@@ -148,16 +151,18 @@ if [ "$SNAPSHOT" = "hw" ]; then
 
     grab()
     {
-        "$HW" -c "$CHN" 2>/dev/null && return 0
-        "$HW" -c "$ALT" 2>/dev/null && return 0
-        "$HW" -c "$CHN" 2>/dev/null
+        "$HW" $HW_FLAGS -c "$CHN" 2>/dev/null && return 0
+        "$HW" $HW_FLAGS -c "$ALT" 2>/dev/null && return 0
+        "$HW" $HW_FLAGS -c "$CHN" 2>/dev/null
     }
 
     if [ "$REDIRECT" = "yes" ]; then
         TMPF=/tmp/.hwsnap.$$
         OK="false"
         if grab > "$TMPF" 2>/dev/null; then
-            if [ "$WATERMARK" = "yes" ]; then
+            # Timestamp is already burned in when HW_FLAGS=-s; only use the
+            # software watermark pass when hwsnap was run without -s.
+            if [ "$WATERMARK" = "yes" ] && [ -z "$HW_FLAGS" ]; then
                 if watermark -i "$TMPF" -o "$TMPF.wm" 2>/dev/null; then
                     mv "$TMPF.wm" "$TMPF"
                 else
@@ -176,10 +181,10 @@ if [ "$SNAPSHOT" = "hw" ]; then
         printf "{\n"
         printf "\"%s\":\"%s\"\n" "error" "$OK"
         printf "}"
-    elif [ "$WATERMARK" = "yes" ] && [ "$BASE64" = "yes" ]; then
+    elif [ "$WATERMARK" = "yes" ] && [ "$BASE64" = "yes" ] && [ -z "$HW_FLAGS" ]; then
         printf "Content-type: image/jpeg;base64\r\n\r\n"
         grab | watermark | base64
-    elif [ "$WATERMARK" = "yes" ]; then
+    elif [ "$WATERMARK" = "yes" ] && [ -z "$HW_FLAGS" ]; then
         printf "Content-type: image/jpeg\r\n\r\n"
         grab | watermark
     elif [ "$BASE64" = "yes" ]; then
