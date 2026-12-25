@@ -64,6 +64,8 @@ Currently, this project supports the following cameras:
 
 A higher base firmware number than listed above means this project does not support your camera.
 
+**Yi Outdoor note:** some Yi Outdoor cameras ship with a newer stock build (for example `3.0.0.0A_202607281057`) whose `rmm`, `cloud`, `oss`, `mp4record`, `log_server` and `upgrade_firmware` binaries are identical to the `3.0.0.0D_201809111054` base used here. Installing the full package replaces the whole stock app, including `dispatch`, `p2p_tnp` and `cloudAPI`. If your camera already runs a newer `3.0.0.0A` build, prefer the Web UI package upgrade over a full re-flash, or expect those three binaries to be replaced with the 2018 versions.
+
 ## Getting Started
 1. Check that you have a correct Xiaomi Yi camera. (see the section above)
 
