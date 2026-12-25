@@ -1,0 +1,31 @@
+diff --git a/Makefile b/Makefile
+index 40f835c..ea8abfe 100644
+--- a/Makefile
++++ b/Makefile
+@@ -1,6 +1,9 @@
+ # Set HAVE_WOLFSSL or HAVE_MBEDTLS variable if you want to use WOLFSSL or
+ # MBEDTLS instead of LIBTOMCRYPT
+ 
++# json-c is built locally by build_jsonc.sh (no json-c in the sysroot)
++JSONC_DIR ?= ../json-c-install
++
+ OBJECTS_O = onvif_simple_server.o device_service.o media_service.o media2_service.o ptz_service.o events_service.o deviceio_service.o imaging_service.o analytics_service.o analytics_desc.o fault.o conf.o utils_zlib.o log.o ezxml_wrapper.o ezxml/ezxml.o
+ OBJECTS_N = onvif_notify_server.o conf.o utils.o log.o ezxml_wrapper.o ezxml/ezxml.o
+ OBJECTS_W = wsd_simple_server.o utils.o log.o ezxml_wrapper.o ezxml/ezxml.o
+@@ -14,12 +17,12 @@ INCLUDE = -DHAVE_MBEDTLS -ffunction-sections -fdata-sections
+ LIBS_O = -Wl,--gc-sections -lmbedcrypto -lz -ljson-c -lpthread -lrt
+ LIBS_N = -Wl,--gc-sections -lmbedcrypto -ljson-c -lpthread -lrt
+ else
+-INCLUDE = -ffunction-sections -fdata-sections
+-LIBS_O = -Wl,--gc-sections -ltomcrypt -lz -ljson-c -lpthread -lrt
+-LIBS_N = -Wl,--gc-sections -ltomcrypt -ljson-c -lpthread -lrt
++INCLUDE = -ffunction-sections -fdata-sections -I$(JSONC_DIR)/include
++LIBS_O = -Wl,--gc-sections -ltomcrypt -lz -ljson-c -lpthread -lrt -L$(JSONC_DIR)/lib
++LIBS_N = -Wl,--gc-sections -ltomcrypt -ljson-c -lpthread -lrt -L$(JSONC_DIR)/lib
+ endif
+ endif
+-LIBS_W = -Wl,--gc-sections
++LIBS_W = -Wl,--gc-sections -L$(JSONC_DIR)/lib
+ 
+ ifdef USE_ZLIB
+ DUSE_ZLIB = -DUSE_ZLIB

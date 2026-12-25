@@ -19,6 +19,12 @@ export AR=${CROSSPREFIX}ar
 SCRIPT_DIR=$(cd `dirname $0` && pwd)
 cd $SCRIPT_DIR
 
+# json-c is not in the sysroot; build the static library first
+# (new upstream onvif_simple_server links -ljson-c).
+if [ ! -f json-c-install/lib/libjson-c.a ]; then
+    ./build_jsonc.sh
+fi
+
 cd libtomcrypt-1.18.2
 #make clean
 CFLAGS="-DLTC_NOTHING -DLTC_SHA1 -DLTC_BASE64 -ffunction-sections -fdata-sections" LDFLAGS="-Wl,--gc-sections" make
