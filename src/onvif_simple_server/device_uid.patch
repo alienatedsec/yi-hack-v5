@@ -1,0 +1,44 @@
+diff --git a/device_service.c b/device_service.c
+index 80d3c65..2be9aa6 100644
+--- a/device_service.c
++++ b/device_service.c
+@@ -421,21 +421,23 @@ int device_get_device_information()
+     xml_text(serial_num, sizeof(serial_num), service_ctx.serial_num);
+     xml_text(hardware_id, sizeof(hardware_id), service_ctx.hardware_id);
+ 
+-    long size = cat(NULL, "device_service_files/GetDeviceInformation.xml", 10,
++    long size = cat(NULL, "device_service_files/GetDeviceInformation.xml", 12,
+             "%MANUFACTURER%", manufacturer,
+             "%MODEL%", model,
+             "%FIRMWARE_VERSION%", firmware_ver,
+             "%SERIAL_NUMBER%", serial_num,
+-            "%HARDWARE_ID%", hardware_id);
++            "%HARDWARE_ID%", hardware_id,
++            "%UID%", serial_num);
+ 
+     output_http_headers(size);
+ 
+-    return cat("stdout", "device_service_files/GetDeviceInformation.xml", 10,
++    return cat("stdout", "device_service_files/GetDeviceInformation.xml", 12,
+             "%MANUFACTURER%", manufacturer,
+             "%MODEL%", model,
+             "%FIRMWARE_VERSION%", firmware_ver,
+             "%SERIAL_NUMBER%", serial_num,
+-            "%HARDWARE_ID%", hardware_id);
++            "%HARDWARE_ID%", hardware_id,
++            "%UID%", serial_num);
+ }
+ 
+ int device_get_system_date_and_time()
+diff --git a/device_service_files/GetDeviceInformation.xml b/device_service_files/GetDeviceInformation.xml
+index c1fefb1..25a9ee9 100644
+--- a/device_service_files/GetDeviceInformation.xml
++++ b/device_service_files/GetDeviceInformation.xml
+@@ -8,6 +8,7 @@
+             <tds:FirmwareVersion>%FIRMWARE_VERSION%</tds:FirmwareVersion>
+             <tds:SerialNumber>%SERIAL_NUMBER%</tds:SerialNumber>
+             <tds:HardwareId>%HARDWARE_ID%</tds:HardwareId>
++            <tds:UID>%UID%</tds:UID>
+         </tds:GetDeviceInformationResponse>
+     </SOAP-ENV:Body>
+ </SOAP-ENV:Envelope>

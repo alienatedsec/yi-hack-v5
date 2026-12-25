@@ -19,4 +19,5 @@ git reset --hard
 
 patch -p1 < ../path.patch
 patch -p1 < ../uid.patch
+patch -p1 < ../device_uid.patch
 patch -p1 < ../jsonc.patch
