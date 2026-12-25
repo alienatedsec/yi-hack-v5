@@ -56,6 +56,17 @@ echo $KEY ${#KEY} - $CURRENT_KEY ${#CURRENT_KEY}
 
 if [ "$SSID" == "$CURRENT_SSID" ] && [ "$KEY" == "$CURRENT_KEY" ]; then
     echo "ssid and key already configured"
+    # The QR/bind flow writes SSID/PSK to flash immediately but leaves the
+    # "QR pending" flag at offset 24 set until a cloud bind succeeds. With
+    # DISABLE_CLOUD=yes that never happens, so the camera asks for a QR
+    # code again at every boot (#502). Clear the flag here too, but only
+    # if it is not already 0, to avoid pointless flash writes.
+    FLAG=$(dd bs=1 skip=24 count=4 if=/dev/mtdblock2 2>/dev/null | od -An -tu1 | awk '{print $1}')
+    if [ "$FLAG" != "0" ]; then
+        printf "\00\00\00\00" | dd of=/dev/mtdblock2 bs=1 seek=24 count=4 conv=notrunc 2>/dev/null
+        sync
+        echo "cleared QR pending flag"
+    fi
     exit
 fi
 

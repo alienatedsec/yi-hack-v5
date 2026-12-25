@@ -83,7 +83,10 @@ elif [ "$c" = "136" ]; then
         NTP_SERVER="pool.ntp.org"
     fi
     #$YI_HACK_V5_PREFIX/usr/sbin/ntpd -p $NTP_SERVER -n -q <<< ntpd part of busybox in v5
-    ntpd -p $NTP_SERVER -n -q
+    # Run in the background: cloud calls this through a 10 s timeout, and a
+    # foreground ntpd against an unreachable server takes ~11 s, so the
+    # bind always failed (#502). The reply must arrive immediately.
+    ntpd -p $NTP_SERVER -n -q >/dev/null 2>&1 &
     echo '{"code":"20000","time":'$(date +%s)'000}'
 elif [ "$c" = "141" ]; then
     #CMD_do_tnp_on_line
@@ -106,6 +109,14 @@ elif [ "$c" = "306" ]; then
     #CMD_do_gen_presigned_url_v5
     #echo '{"code":"20000"}'
     echo '{"code":"20000","data":{"jpg":{"method":"PUT","pwd":"unusedpassword_","url":"http://server/yyyy/mm/dd/xxx/xxx.jpg?Expires=xxx&OSSAccessKeyId=xxx&Signature=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"},"mp4":{"method":"PUT","pwd":"unusedpassword_","url":"http://server/yyyy/mm/dd/xxx/xxx.mp4?Expires=xxx&OSSAccessKeyId=xxx&Signature=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"},"ok":"true"}}'
+elif [ "$c" = "311" ]; then
+    #CMD_do_check_did: cloud compares the value text of "allow" with
+    #strcmp against "true", and needs code 20000 (#502).
+    echo '{"code":"20000","allow":"true"}'
+elif [ "$c" = "137" ]; then
+    #CMD_do_qr_bind: code 20000 makes cloud report bind result 114, which
+    #is what clears the QR pending flag in dispatch (#502).
+    echo '{"code":"20000"}'
 elif [ "$c" = "411" ]; then
     #CMD_do_event_upload
     echo ''
