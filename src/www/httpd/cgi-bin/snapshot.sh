@@ -43,14 +43,14 @@ if [ -r "$CONF_FILE" ]; then
     while IFS='=' read -r key val; do
         case $key in
             SWITCH_ON) SWITCH_ON=$val ;;
-            SNAPSHOT) SNAPSHOT=$val ;;
-            SNAPSHOT_LOW) SNAPSHOT_LOW=$val ;;
         esac
     done < "$CONF_FILE"
 fi
 
-# SNAPSHOT / SNAPSHOT_LOW live in system.conf (check_conf.sh defaults,
-# Web UI select). Reading only camera.conf made hw mode unreachable.
+# SNAPSHOT / SNAPSHOT_LOW live in system.conf (check_conf.sh PARMS1 and
+# the Web UI Configurations page). They used to be read from
+# camera.conf too, but a stale copy there silently overrode the
+# authoritative value - system.conf only now.
 SYS_CONF_FILE="$YI_HACK_PREFIX/etc/system.conf"
 if [ -r "$SYS_CONF_FILE" ]; then
     while IFS='=' read -r key val; do
