@@ -81,6 +81,10 @@ print_error()
 printf "Content-type: application/json\r\n\r\n"
 
 FILE_TYPE="$(get_file_type)"
+# The name ends up in a path: refuse anything that could leave the target dir
+case "$FILE_TYPE" in
+    ""|*/*|*..*) print_error "Invalid file name"; exit 0 ;;
+esac
 TMP_FILE=$(get_random_tmp_file)
 
 CUT_FILE_TYPE=$(echo $FILE_TYPE | cut -d'_' -f1)
