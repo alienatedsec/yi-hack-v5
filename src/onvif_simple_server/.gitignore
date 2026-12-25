@@ -6,3 +6,6 @@ onvif_simple_server/onvif_simple_server
 json-c-install/
 json-c-json-c-*/
 json-c.tar.gz
+zlib-install/
+zlib-*/
+zlib.tar.gz

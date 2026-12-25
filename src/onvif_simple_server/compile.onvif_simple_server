@@ -19,10 +19,14 @@ export AR=${CROSSPREFIX}ar
 SCRIPT_DIR=$(cd `dirname $0` && pwd)
 cd $SCRIPT_DIR
 
-# json-c is not in the sysroot; build the static library first
-# (new upstream onvif_simple_server links -ljson-c).
+# json-c and zlib are not in the sysroot; build the static libraries
+# first (new upstream onvif_simple_server links -ljson-c and includes
+# <zlib.h> unconditionally).
 if [ ! -f json-c-install/lib/libjson-c.a ]; then
     ./build_jsonc.sh
+fi
+if [ ! -f zlib-install/lib/libz.a ]; then
+    ./build_zlib.sh
 fi
 
 cd libtomcrypt-1.18.2
