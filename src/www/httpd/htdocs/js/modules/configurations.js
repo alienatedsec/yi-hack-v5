@@ -11,6 +11,24 @@ APP.configurations = (function ($) {
         $(document).on("click", '#button-save', function (e) {
             saveConfigs();
         });
+        $(document).on("click", '#button-ca-update', function (e) {
+            var btn = $(this);
+            btn.prop('disabled', true).val('Updating...');
+            $.ajax({
+                type: "GET",
+                url: 'cgi-bin/update_ca.sh',
+                dataType: "json",
+                success: function(response) {
+                    btn.val(response.error === "false" ? 'Updated' : 'Failed - see log');
+                },
+                error: function() {
+                    btn.val('Failed - see log');
+                },
+                complete: function() {
+                    setTimeout(function() { btn.prop('disabled', false).val('Update Certificates'); }, 5000);
+                }
+            });
+        });
         $(document).on("click", '#button-telegram-test', function (e) {
             var btn = $(this);
             btn.prop('disabled', true).val('Sending...');
