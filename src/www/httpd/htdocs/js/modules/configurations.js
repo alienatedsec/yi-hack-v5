@@ -11,6 +11,24 @@ APP.configurations = (function ($) {
         $(document).on("click", '#button-save', function (e) {
             saveConfigs();
         });
+        $(document).on("click", '#button-telegram-test', function (e) {
+            var btn = $(this);
+            btn.prop('disabled', true).val('Sending...');
+            $.ajax({
+                type: "GET",
+                url: 'cgi-bin/telegram_test.sh',
+                dataType: "json",
+                success: function(response) {
+                    btn.val(response.error === "false" ? 'Sent - check Telegram' : 'Failed - see log');
+                },
+                error: function() {
+                    btn.val('Failed - see log');
+                },
+                complete: function() {
+                    setTimeout(function() { btn.prop('disabled', false).val('Send Test Message'); }, 5000);
+                }
+            });
+        });
     }
 
     function fetchConfigs() {

@@ -36,7 +36,7 @@ send_api() {
         log "DRY-RUN $1 chat_id=$CHAT $*"
         return 0
     fi
-    out=$(curl -s --max-time 30 --cacert "$CACERT" -F "chat_id=$CHAT" "$@" \
+    out=$(curl -s --max-time 60 --cacert "$CACERT" -F "chat_id=$CHAT" "$@" \
         "https://api.telegram.org/bot$TOKEN/$1" 2>/dev/null)
     ok=$(printf '%s' "$out" | jq -r '.ok // false' 2>/dev/null)
     if [ "$ok" = "true" ]; then
