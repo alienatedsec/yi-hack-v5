@@ -11,6 +11,10 @@
 YI_HACK_PREFIX=${YI_HACK_PREFIX:-/tmp/sd/yi-hack-v5}
 SYS_CONF="$YI_HACK_PREFIX/etc/system.conf"
 NOTIFY="$YI_HACK_PREFIX/script/telegram_notify.sh"
+# Bundled curl needs OpenSSL 1.1 libs (SD tree + /home/lib) and the
+# shipped CA bundle; see telegram_notify.sh.
+export LD_LIBRARY_PATH="$YI_HACK_PREFIX/lib:/home/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+CACERT="$YI_HACK_PREFIX/etc/ca-certificates.crt"
 
 get_conf() { sed -n "s/^$1=//p" "$SYS_CONF" 2>/dev/null | tail -1; }
 
@@ -22,7 +26,7 @@ while :; do
     CHAT=$(get_conf TELEGRAM_CHAT_ID)
     [ -n "$TOKEN" ] && [ -n "$CHAT" ] || { sleep 30; continue; }
 
-    resp=$(curl -s --max-time 40 \
+    resp=$(curl -s --max-time 40 --cacert "$CACERT" \
         "https://api.telegram.org/bot$TOKEN/getUpdates?timeout=30&offset=$(cat /tmp/telegram_offset 2>/dev/null || echo 0)" 2>/dev/null)
     [ -z "$resp" ] && { sleep 5; continue; }
     ok=$(printf '%s' "$resp" | jq -r '.ok // false' 2>/dev/null)

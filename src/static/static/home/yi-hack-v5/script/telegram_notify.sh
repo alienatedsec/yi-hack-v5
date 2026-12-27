@@ -12,6 +12,11 @@
 # success (or dry-run), 1 on failure. The bot token is never printed.
 YI_HACK_PREFIX=${YI_HACK_PREFIX:-/tmp/sd/yi-hack-v5}
 SYS_CONF="$YI_HACK_PREFIX/etc/system.conf"
+# The bundled curl links against OpenSSL 1.1: libssl in the SD tree,
+# libcrypto in /home/lib. No CA bundle exists on the camera, so pass
+# the shipped one explicitly instead of -k.
+export LD_LIBRARY_PATH="$YI_HACK_PREFIX/lib:/home/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+CACERT="$YI_HACK_PREFIX/etc/ca-certificates.crt"
 
 get_conf() {
     sed -n "s/^$1=//p" "$SYS_CONF" 2>/dev/null | tail -1
@@ -31,7 +36,7 @@ send_api() {
         log "DRY-RUN $1 chat_id=$CHAT $*"
         return 0
     fi
-    out=$(curl -s --max-time 30 -F "chat_id=$CHAT" "$@" \
+    out=$(curl -s --max-time 30 --cacert "$CACERT" -F "chat_id=$CHAT" "$@" \
         "https://api.telegram.org/bot$TOKEN/$1" 2>/dev/null)
     ok=$(printf '%s' "$out" | jq -r '.ok // false' 2>/dev/null)
     if [ "$ok" = "true" ]; then
@@ -46,18 +51,18 @@ send_api() {
 case "$1" in
     text)
         [ -n "$2" ] || { echo "usage: telegram_notify.sh text <message>" >&2; exit 1; }
-        send_api sendMessage --data-urlencode "text=$2"
+        send_api sendMessage -F "text=$2"
         ;;
     photo)
         [ -f "$2" ] || { echo "telegram: photo not found: $2" >&2; exit 1; }
         if [ -n "$3" ]; then
-            send_api sendPhoto -F "photo=@$2" --data-urlencode "caption=$3"
+            send_api sendPhoto -F "photo=@$2" -F "caption=$3"
         else
             send_api sendPhoto -F "photo=@$2"
         fi
         ;;
     test)
-        send_api sendMessage --data-urlencode "text=Telegram test from $(get_conf HOSTNAME 2>/dev/null || echo camera) at $(date '+%Y-%m-%d %H:%M:%S')"
+        send_api sendMessage -F "text=Telegram test from $(get_conf HOSTNAME 2>/dev/null || echo camera) at $(date '+%Y-%m-%d %H:%M:%S')"
         ;;
     *)
         echo "usage: $0 {text|photo|test} ..." >&2
