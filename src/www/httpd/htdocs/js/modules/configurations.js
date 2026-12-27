@@ -77,6 +77,9 @@ APP.configurations = (function ($) {
         configs["USERNAME"] = $('input[type="text"][data-key="USERNAME"]').prop('value');
         configs["PASSWORD"] = $('input[type="password"][data-key="PASSWORD"]').prop('value');
         configs["SSH_PASSWORD"] = $('input[type="password"][data-key="SSH_PASSWORD"]').prop('value');
+        configs["TELEGRAM_BOT_TOKEN"] = $('input[type="password"][data-key="TELEGRAM_BOT_TOKEN"]').prop('value');
+        configs["TELEGRAM_CHAT_ID"] = $('input[type="text"][data-key="TELEGRAM_CHAT_ID"]').prop('value');
+        configs["TELEGRAM_THROTTLE"] = $('input[type="text"][data-key="TELEGRAM_THROTTLE"]').prop('value');
         configs["CRONTAB"] = $('textarea#CRONTAB').prop('value');
 
         var configData = JSON.stringify(configs);

@@ -427,6 +427,69 @@
                 </table>
             </div>
         </div>
+        <h4 class="no-margin">Telegram</h4>
+        <hr class="tiny-margin"/>
+        <div class="row">
+            <div class="twelve columns configs-switch">
+                <table class="u-full-width padded-table config-table">
+                    <tbody>
+                    <tr class="row">
+                        <td>Enable Telegram</td>
+                        <td>
+                            <label class="switch small">
+                                <input type="checkbox" data-key="TELEGRAM_ENABLED"/>
+                                <span class="slider round"></span>
+                                <span class="switch-text"></span>
+                            </label>
+                            <span class="switch-description">
+                                Start the Telegram bot and motion notifier. Requires a bot token and chat id below.
+                            </span>
+                        </td>
+                    </tr>
+                    <tr class="row">
+                        <td>Bot Token</td>
+                        <td>
+                            <input class="u-full-width" type="password" placeholder="" data-key="TELEGRAM_BOT_TOKEN" id="TELEGRAM_BOT_TOKEN"/>
+                            <span class="switch-description">
+                                Token from @BotFather, format 123456:ABC-DEF1234ghIkl-zyx57W2v1u123ew11.
+                            </span>
+                        </td>
+                    </tr>
+                    <tr class="row">
+                        <td>Chat ID</td>
+                        <td>
+                            <input class="u-full-width" type="text" placeholder="" data-key="TELEGRAM_CHAT_ID" id="TELEGRAM_CHAT_ID"/>
+                            <span class="switch-description">
+                                Numeric chat id allowed to use the bot (only this chat is answered).
+                            </span>
+                        </td>
+                    </tr>
+                    <tr class="row">
+                        <td>Motion Photos</td>
+                        <td>
+                            <label class="switch small">
+                                <input type="checkbox" data-key="TELEGRAM_MOTION"/>
+                                <span class="slider round"></span>
+                                <span class="switch-text"></span>
+                            </label>
+                            <span class="switch-description">
+                                Send a photo to Telegram when new motion captures appear.
+                            </span>
+                        </td>
+                    </tr>
+                    <tr class="row">
+                        <td>Min Seconds Between Photos</td>
+                        <td>
+                            <input class="u-full-width" type="text" placeholder="" data-key="TELEGRAM_THROTTLE" id="TELEGRAM_THROTTLE"/>
+                            <span class="switch-description">
+                                Minimum seconds between motion photos (default 60).
+                            </span>
+                        </td>
+                    </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
         <h4 class="no-margin">Authentication</h4>
         <hr class="tiny-margin"/>
         <div class="row">
