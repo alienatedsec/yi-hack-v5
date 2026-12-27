@@ -17,6 +17,12 @@ cp -f ./_install/sbin/hdparm ../../build/home/yi-hack-v5/sbin/hdparm
 cp -f ./_install/bin/vi ../../build/home/yi-hack-v5/bin/vi
 cp -f ./_install/usr/sbin/sendmail ../../build/home/yi-hack-v5/usr/sbin/sendmail
 cp -f ./_install/usr/bin/wget ../../build/home/yi-hack-v5/usr/bin/wget
+# SD-card applets from the tools busybox (#509): enabled in .config, installed
+# as wrappers to the multi-call binary on the SD card, never in rootfs.
+# busybox make install places wc in usr/bin and stat/mktemp in bin.
+cp -f ./_install/usr/bin/wc ../../build/home/yi-hack-v5/bin/wc
+cp -f ./_install/bin/stat ../../build/home/yi-hack-v5/bin/stat
+cp -f ./_install/bin/mktemp ../../build/home/yi-hack-v5/bin/mktemp
 
 #cp -f ./_install/bin/busybox ../../build/home/yi-hack-v5/bin/base64
 #cp -f ./_install/bin/busybox ../../build/home/yi-hack-v5/bin/gzip
