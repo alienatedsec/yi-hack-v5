@@ -37,6 +37,10 @@ rm ./_install/www/js/tmp.js
 echo "Compressing HTML files..."
 
 compress_html ./httpd/htdocs/index.html ./_install/www/index.html
+# Cache-bust the JS bundle: busybox httpd sends no cache headers, so
+# browsers keep a stale all.js.gz across firmware updates and new
+# config fields never reach saveConfigs.
+sed -i "s|js/all.js\"|js/all.js?v=$(cat ../../VERSION)\"|" ./_install/www/index.html
 
 # Compress pages
 for PAGE in ./httpd/htdocs/pages/*.html ; do
