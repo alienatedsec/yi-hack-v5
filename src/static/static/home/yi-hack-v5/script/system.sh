@@ -326,6 +326,12 @@ if [[ $(get_config MQTT) == "yes" ]] ; then
     $YI_HACK_PREFIX/script/conf2mqtt.sh &
 fi
 
+if [[ $(get_config TELEGRAM_ENABLED) == "yes" ]] ; then
+    mkdir -p $YI_HACK_PREFIX/log
+    $YI_HACK_PREFIX/script/telegram_bot.sh &
+    $YI_HACK_PREFIX/script/telegram_motion.sh &
+fi
+
 if [[ $RTSP_PORT != "554" ]] ; then
     D_RTSP_PORT=:$RTSP_PORT
 fi
