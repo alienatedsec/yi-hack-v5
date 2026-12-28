@@ -3,10 +3,11 @@
 #
 # Downloads the current Mozilla bundle from curl.se, sanity-checks it
 # (must contain at least 100 certificates), and atomically replaces
-# $YI_HACK_PREFIX/etc/ca-certificates.crt. The download itself uses
-# -k because the old bundle is what is being replaced (bootstrap only);
-# the new bundle is validated structurally before it goes live, and
-# Telegram sends use --cacert with the new bundle afterwards.
+# $YI_HACK_PREFIX/etc/ca-certificates.crt. The download is
+# verified against the current bundle: with -k, whoever intercepts it
+# could install their own CA and read the bot token from then on. If
+# the current bundle is too old to verify curl.se, take
+# ca-certificates.crt from a newer yi-hack-v5 package.
 #
 # Run on the camera after a reboot is not needed: telegram_notify.sh
 # and telegram_bot.sh read the file per request. Re-run
@@ -16,7 +17,7 @@ DEST="$YI_HACK_PREFIX/etc/ca-certificates.crt"
 export LD_LIBRARY_PATH="$YI_HACK_PREFIX/lib:/home/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 
 TMP="$DEST.new.$$"
-if ! curl -ks --max-time 60 -o "$TMP" https://curl.se/ca/cacert.pem; then
+if ! curl -fs --cacert "$DEST" --max-time 60 -o "$TMP" https://curl.se/ca/cacert.pem; then
     echo "update_ca: download failed" >&2
     rm -f "$TMP"
     exit 1

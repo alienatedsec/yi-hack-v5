@@ -2,7 +2,7 @@
 # telegram_bot.sh - long-poll Telegram getUpdates and answer commands (#165)
 #
 # Commands (only from TELEGRAM_CHAT_ID):
-#   /snapshot  take a snapshot with the existing snapshot.sh and send it
+#   /snapshot  take a snapshot and send it
 #   /status    uptime, load and firmware version
 #   /help      command list
 #
@@ -39,13 +39,8 @@ while :; do
         [ "$from_chat" = "$CHAT" ] || continue
         case "$text" in
             /snapshot*)
-                snap=$(mktemp /tmp/telegram_snap.XXXXXX.jpg 2>/dev/null || echo /tmp/telegram_snap.jpg)
-                if $YI_HACK_PREFIX/www/cgi-bin/snapshot.sh res=low > "$snap" 2>/dev/null && [ -s "$snap" ]; then
-                    $NOTIFY photo "$snap" "Snapshot from $(hostname) at $(date '+%Y-%m-%d %H:%M:%S')"
-                else
+                $NOTIFY snapshot "Snapshot from $(hostname) at $(date '+%Y-%m-%d %H:%M:%S')" ||
                     $NOTIFY text "Snapshot failed on $(hostname)."
-                fi
-                rm -f "$snap"
                 ;;
             /status*)
                 $NOTIFY text "$(hostname) - up $(cut -d' ' -f1 /proc/uptime | cut -d. -f1)s, load $(cut -d' ' -f1-3 /proc/loadavg), fw $(cat $YI_HACK_PREFIX/version 2>/dev/null)"
