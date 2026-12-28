@@ -17,7 +17,7 @@ fi
 get_config()
 {
     key=$1
-    grep -w $1 $YI_HACK_PREFIX/$CONF_FILE | cut -d "=" -f2 | awk 'NR==1 {print; exit}'
+    grep -w $1 $YI_HACK_PREFIX/$CONF_FILE | cut -d "=" -f2- | awk 'NR==1 {print; exit}'
 }
 
 # Stable device UID for ONVIF/WS-Discovery (#107): user-configurable,
@@ -100,7 +100,7 @@ start_onvif()
         HIGHWIDTH="1920"
         HIGHHEIGHT="1080"
     fi
-    if [[ $2 == "yes" ]; then
+    if [[ $2 == "yes" ]]; then
         WATERMARK="&watermark=yes"
     fi
     if [[ $1 == "high" ]]; then

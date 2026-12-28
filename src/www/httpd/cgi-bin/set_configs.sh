@@ -104,9 +104,11 @@ if [ -n "$PROXYCHAINS_VAL" ] && [ "$PROXYCHAINS_VAL" != "null" ]; then
 fi
 
 # One KEY<TAB>VALUE line per key. Newlines and tabs inside values are
-# escaped to \n / \t literals so the pairs file stays line-based.
+# escaped to \n / \t literals and stored like that: the config file is one
+# line per key, get_configs.sh hands them to the browser as JSON escapes and
+# system.sh expands them for the crontab.
 PAIRS=/tmp/set_configs.$$.pairs
-echo "$POST_DATA" | jq -r '. | to_entries[] | select(.key != "HOSTNAME" and .key != "PROXYCHAINS_SERVERS") | "\(.key)\t\(.value | gsub("\n"; "\\n") | gsub("\t"; "\\t"))"' > "$PAIRS"
+echo "$POST_DATA" | jq -r '. | to_entries[] | select(.key != "HOSTNAME" and .key != "PROXYCHAINS_SERVERS") | "\(.key)\t\(.value | tostring | gsub("\n"; "\\n") | gsub("\t"; "\\t"))"' > "$PAIRS"
 
 # MOTION_IMAGE_DELAY (mqttv4.conf) keeps its validation: numeric, <= 5.0,
 # comma decimal separator accepted.
@@ -131,19 +133,7 @@ fi
 
 TMPF="$CONF_FILE.tmp.$$"
 awk 'BEGIN{FS="\t"}
-    function unesc(s,    out, i, c) {
-        out = ""; i = 1
-        while (i <= length(s)) {
-            c = substr(s, i, 1)
-            if (c == "\\" && i < length(s)) {
-                if (substr(s, i+1, 1) == "n") { out = out "\n"; i += 2; continue }
-                if (substr(s, i+1, 1) == "t") { out = out "\t"; i += 2; continue }
-            }
-            out = out c; i++
-        }
-        return out
-    }
-    NR == FNR { val[$1] = unesc($2); order[++n] = $1; next }
+    FILENAME == ARGV[1] { val[$1] = $2; order[++n] = $1; next }
     {
         line = $0
         if (match(line, /^[^#=]+=/)) {
