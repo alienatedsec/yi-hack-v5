@@ -57,9 +57,9 @@
 #define TABLE_LOW_OFFSET_YI_HOME 0x12E0
 #define TABLE_RECORD_SIZE_YI_HOME 32
 #define TABLE_RECORD_NUM_YI_HOME 150
-#define BUF_SIZE_YI_HOME 781120
+#define BUF_SIZE_YI_HOME 648000
 #define STREAM_HIGH_OFFSET_YI_HOME 0x4B40
-#define STREAM_LOW_OFFSET_YI_HOME 0x81B40
+#define STREAM_LOW_OFFSET_YI_HOME 0x68B40
 #define FRAME_COUNTER_OFFSET_YI_HOME 18
 #define FRAME_OFFSET_OFFSET_YI_HOME 4
 #define FRAME_LENGTH_OFFSET_YI_HOME 8
@@ -375,6 +375,9 @@ int main(int argc, char **argv) {
     int resolution = RESOLUTION_HIGH;
     int watermark = 0;
     int watermark_time = 0;
+    int is_yi_home = 0;
+    int buf_size_set = 0;
+    int stream_offset_set = 0;
     struct tm watermark_tm;
 
     unsigned char *bufferh264, *bufferyuv;
@@ -445,6 +448,7 @@ int main(int argc, char **argv) {
 
         case 'm':
             if (strcasecmp("yi_home", optarg) == 0) {
+                is_yi_home = 1;
                 table_high_offset = TABLE_HIGH_OFFSET_YI_HOME;
                 table_low_offset = TABLE_LOW_OFFSET_YI_HOME;
                 table_record_size = TABLE_RECORD_SIZE_YI_HOME;
@@ -599,9 +603,11 @@ int main(int argc, char **argv) {
                 table_record_num = i_tmp;
             } else if (c == '3') {
                 buf_size = i_tmp;
+                buf_size_set = 1;
             } else if (c == '4') {
                 stream_high_offset = i_tmp;
                 stream_low_offset = i_tmp;
+                stream_offset_set = 1;
             } else if (c == '5') {
                 frame_counter_offset = i_tmp;
             } else if (c == '6') {
@@ -690,6 +696,23 @@ int main(int argc, char **argv) {
         return 0;
     }
 #endif
+
+    // yi_home: the ring buffer layout depends on the Yi base firmware.
+    // 1.8.7.0F_201809191400 (packaged) uses a 648000-byte buffer with
+    // the low stream at 0x68B40; the July 2026 update
+    // (1.8.7.0F_202607071332) uses 781120 bytes with the low stream
+    // at 0x81B40. Pick by actual file size unless the user overrode
+    // --buf_size/--stream_offset.
+    if (is_yi_home && !buf_size_set && !stream_offset_set) {
+        struct stat st;
+        if (stat(BUFFER_FILE, &st) == 0 && st.st_size == 781120) {
+            buf_size = 781120;
+            stream_low_offset = 0x81B40;
+            fprintf(stderr, "yi_home layout: 781120-byte buffer (2026 base firmware)\n");
+        } else if (st.st_size != 648000) {
+            fprintf(stderr, "yi_home: unexpected /tmp/view size %lld, using 648000-byte layout\n", (long long) st.st_size);
+        }
+    }
 
     if (resolution == RESOLUTION_LOW) {
         table_offset = table_low_offset;
