@@ -18,7 +18,7 @@ YI_HACK_UPGRADE_PATH="/tmp/sd/$MODEL_SUFFIX"
 get_config()
 {
     key=$1
-    grep -w $1 $YI_HACK_PREFIX/$CONF_FILE | cut -d "=" -f2 | awk 'NR==1 {print; exit}'
+    grep -w $1 $YI_HACK_PREFIX/$CONF_FILE | cut -d "=" -f2- | awk 'NR==1 {print; exit}'
 }
 
 export LD_LIBRARY_PATH=/lib:/usr/lib:/home/lib:/home/app/locallib:/home/hisiko/hisilib:/tmp/sd/yi-hack-v5/lib:/home/yi-hack-v5/lib
@@ -516,7 +516,8 @@ framefinder $MODEL_SUFFIX &
 # Add crontab
 # Build both entries in one write: the crontab file lives on persistent storage, so the
 # previous second rewrite clobbered a user-supplied CRONTAB with the FREE_SPACE entry
-CRONTAB=$(get_config CRONTAB)
+# The Web UI stores a multi-line crontab on one line, with literal \n and \t
+CRONTAB=$(get_config CRONTAB | sed 's/\\n/\n/g; s/\\t/\t/g')
 FREE_SPACE=$(get_config FREE_SPACE)
 CRONTAB_CONTENT=""
 if [ ! -z "$CRONTAB" ]; then

@@ -27,7 +27,7 @@ printf "{\n"
 while read -r LINE ; do
     case $LINE in
         \#*) continue ;;         # Skip comments
-        *=*) KEY=${LINE%=*}      # Get key before first "="
+        *=*) KEY=${LINE%%=*}     # Get key before first "="
              VALUE=${LINE#*=}    # Get value after first "="
              printf "\"%s\":\"%s\",\n" "$KEY" "${VALUE//\"/\\\"}" ;;  # Escape double quotes in value
     esac
