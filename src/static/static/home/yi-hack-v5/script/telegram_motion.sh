@@ -3,64 +3,53 @@
 #
 # Motion is detected from new recording segments under
 # /tmp/sd/record/<date-hour>/, which the stock firmware creates
-# only on motion. On a new segment, a snapshot is taken with
-# hwsnap and sent via telegram_notify.sh, throttled by
-# TELEGRAM_THROTTLE seconds. If TELEGRAM_MOTION_DIR is set and
-# holds .jpg files, the newest one is sent instead.
+# only on motion. On a new segment a snapshot is taken and sent
+# via telegram_notify.sh, at most one every TELEGRAM_THROTTLE
+# seconds. If TELEGRAM_MOTION_DIR is set and holds .jpg files,
+# the newest one is sent instead.
 # Started by system.sh when TELEGRAM_ENABLED=yes and TELEGRAM_MOTION=yes.
 YI_HACK_PREFIX=${YI_HACK_PREFIX:-/tmp/sd/yi-hack-v5}
 SYS_CONF="$YI_HACK_PREFIX/etc/system.conf"
 NOTIFY="$YI_HACK_PREFIX/script/telegram_notify.sh"
-STATE=/tmp/telegram_motion_last
 
 get_conf() { sed -n "s/^$1=//p" "$SYS_CONF" 2>/dev/null | tail -1; }
 
+# Newest picture or segment. Only the last two hour directories are listed:
+# a glob over the whole card can exceed the argument limit, and would also
+# match other mp4 files stored under record/.
+newest()
+{
+    DIR=$(get_conf TELEGRAM_MOTION_DIR)
+    if [ -n "$DIR" ]; then
+        jpg=$(ls -t "$DIR" 2>/dev/null | grep '\.jpg$' | sed -n '1p')
+        [ -n "$jpg" ] && { echo "$DIR/$jpg"; return; }
+    fi
+    for d in $(ls /tmp/sd/record 2>/dev/null | grep 'H$' | tail -n 2); do
+        ls /tmp/sd/record/$d/*.mp4 2>/dev/null
+    done | tail -n 1
+}
+
+uptime_s() { read -r up _ < /proc/uptime; echo "${up%%.*}"; }
+
+# What is already on the card at boot is not motion
+SEEN=$(newest)
+SENT_AT=""
+
 while :; do
+    sleep 10
     if [ "$(get_conf TELEGRAM_ENABLED)" != "yes" ] || [ "$(get_conf TELEGRAM_MOTION)" != "yes" ]; then
-        sleep 30
+        sleep 20
         continue
     fi
+    NEW=$(newest)
+    [ -n "$NEW" ] && [ "$NEW" != "$SEEN" ] || continue
+    SEEN=$NEW
     THROTTLE=$(get_conf TELEGRAM_THROTTLE); [ -z "$THROTTLE" ] && THROTTLE=60
-    LAST=$(cat "$STATE" 2>/dev/null || echo 0)
-    NOW=$(date +%s)
-    if [ $((NOW - LAST)) -ge "$THROTTLE" ]; then
-        DIR=$(get_conf TELEGRAM_MOTION_DIR)
-        SENT=no
-        if [ -n "$DIR" ] && [ -d "$DIR" ]; then
-            newest=$(ls -t "$DIR"/*.jpg 2>/dev/null | sed -n '1p')
-            if [ -n "$newest" ]; then
-                mtime=$(stat -c %Y "$newest" 2>/dev/null || stat -f %m "$newest" 2>/dev/null)
-                if [ -n "$mtime" ] && [ "$mtime" -gt "$LAST" ]; then
-                    $NOTIFY photo "$newest" "Motion on $(hostname) at $(date '+%Y-%m-%d %H:%M:%S')" && SENT=yes
-                fi
-            fi
-        fi
-        if [ "$SENT" != "yes" ] && [ -d /tmp/sd/record ]; then
-            # Newest recording segment across all hour directories.
-            newest=$(ls -t /tmp/sd/record/*/*.mp4 2>/dev/null | sed -n '1p')
-            if [ -n "$newest" ]; then
-                mtime=$(stat -c %Y "$newest" 2>/dev/null || stat -f %m "$newest" 2>/dev/null)
-                if [ -n "$mtime" ] && [ "$mtime" -gt "$LAST" ]; then
-                    snap=$(mktemp /tmp/telegram_motion.XXXXXX.jpg 2>/dev/null || echo /tmp/telegram_motion.jpg)
-                    # Grab directly with hwsnap (binary-safe). The JPEG
-                    # channel is 2 on non-1080p models, 3 on 1080p.
-                    case "$(cat /home/app/.camver 2>/dev/null)" in
-                        *_1080p) CHN=3 ;;
-                        *)       CHN=2 ;;
-                    esac
-                    if [ -x "$YI_HACK_PREFIX/bin/hwsnap" ]; then
-                        $YI_HACK_PREFIX/bin/hwsnap -c $CHN > "$snap" 2>/dev/null
-                    else
-                        $YI_HACK_PREFIX/www/cgi-bin/snapshot.sh res=low 2>/dev/null | awk '/^\r?$/{f=1; next} f{print}' > "$snap"
-                    fi
-                    if [ -s "$snap" ]; then
-                        $NOTIFY photo "$snap" "Motion on $(hostname) at $(date '+%Y-%m-%d %H:%M:%S')"
-                    fi
-                    rm -f "$snap"
-                fi
-            fi
-        fi
-        date +%s > "$STATE"
-    fi
-    sleep 10
+    NOW=$(uptime_s)
+    [ -n "$SENT_AT" ] && [ $((NOW - SENT_AT)) -lt "$THROTTLE" ] && continue
+    CAPTION="Motion on $(hostname) at $(date '+%Y-%m-%d %H:%M:%S')"
+    case "$NEW" in
+        *.jpg) $NOTIFY photo "$NEW" "$CAPTION" ;;
+        *)     $NOTIFY snapshot "$CAPTION" ;;
+    esac && SENT_AT=$NOW
 done

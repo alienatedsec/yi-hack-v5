@@ -4,6 +4,7 @@
 # Usage:
 #   telegram_notify.sh text "message"          send a text message
 #   telegram_notify.sh photo <file.jpg> [caption]  send a photo
+#   telegram_notify.sh snapshot [caption]      take a photo and send it
 #   telegram_notify.sh test                    send a test message
 #
 # Reads TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID / TELEGRAM_DRY_RUN from
@@ -28,24 +29,52 @@ DRY=$(get_conf TELEGRAM_DRY_RUN)
 
 [ -z "$TOKEN" ] || [ -z "$CHAT" ] && { echo "telegram: token or chat id not configured" >&2; exit 1; }
 
-log() { echo "[$(date '+%Y-%m-%d %H:%M:%S')] telegram: $*" >> "$YI_HACK_PREFIX/log/telegram.log"; }
+log() { mkdir -p "$YI_HACK_PREFIX/log"; echo "[$(date '+%Y-%m-%d %H:%M:%S')] telegram: $*" >> "$YI_HACK_PREFIX/log/telegram.log"; }
 
 send_api() {
     # $1 = method, rest = curl arguments (form fields)
+    # shift it away, or curl takes the method for a second URL to post to
+    method=$1; shift
     if [ "$DRY" = "yes" ]; then
-        log "DRY-RUN $1 chat_id=$CHAT $*"
+        log "DRY-RUN $method chat_id=$CHAT $*"
         return 0
     fi
     out=$(curl -s --max-time 60 --cacert "$CACERT" -F "chat_id=$CHAT" "$@" \
-        "https://api.telegram.org/bot$TOKEN/$1" 2>/dev/null)
+        "https://api.telegram.org/bot$TOKEN/$method" 2>/dev/null)
     ok=$(printf '%s' "$out" | jq -r '.ok // false' 2>/dev/null)
     if [ "$ok" = "true" ]; then
-        log "$1 ok"
+        log "$method ok"
         return 0
     fi
     desc=$(printf '%s' "$out" | jq -r '.description // "no response"' 2>/dev/null)
-    log "$1 failed: $desc"
+    log "$method failed: $desc"
     return 1
+}
+
+# Write one JPEG to $1. Returns 1 when no picture could be taken.
+grab()
+{
+    if [ -x "$YI_HACK_PREFIX/bin/hwsnap" ]; then
+        # The JPEG channel is 2 on non-1080p models, 3 on 1080p.
+        case "$(cat /home/app/.camver 2>/dev/null)" in
+            *_1080p) CHN=3 ;;
+            *)       CHN=2 ;;
+        esac
+        "$YI_HACK_PREFIX/bin/hwsnap" -c $CHN > "$1" 2>/dev/null
+    else
+        # snapshot.sh is a CGI: drop its headers. read + cat keep the picture
+        # binary-safe, awk does not. "Status:" is only sent on a failure.
+        QUERY_STRING="res=low" "$YI_HACK_PREFIX/www/cgi-bin/snapshot.sh" 2>/dev/null | {
+            CR=$(printf '\r')
+            while IFS= read -r line; do
+                case "$line" in
+                    Status:*) exit 1 ;;
+                    ""|"$CR") cat; exit 0 ;;
+                esac
+            done
+            exit 1
+        } > "$1"
+    fi && [ -s "$1" ]
 }
 
 case "$1" in
@@ -61,11 +90,17 @@ case "$1" in
             send_api sendPhoto -F "photo=@$2"
         fi
         ;;
+    snapshot)
+        snap=/tmp/telegram_snap.$$.jpg
+        trap 'rm -f "$snap"' EXIT
+        grab "$snap" || { log "snapshot failed"; exit 1; }
+        send_api sendPhoto -F "photo=@$snap" ${2:+-F "caption=$2"}
+        ;;
     test)
-        send_api sendMessage -F "text=Telegram test from $(get_conf HOSTNAME 2>/dev/null || echo camera) at $(date '+%Y-%m-%d %H:%M:%S')"
+        send_api sendMessage -F "text=Telegram test from $(hostname) at $(date '+%Y-%m-%d %H:%M:%S')"
         ;;
     *)
-        echo "usage: $0 {text|photo|test} ..." >&2
+        echo "usage: $0 {text|photo|snapshot|test} ..." >&2
         exit 1
         ;;
 esac
