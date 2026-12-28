@@ -88,16 +88,23 @@ done
 
 MODEL_SUFFIX=$(cat /home/app/.camver)
 
-# ---------------------------------------------------------------------------
-# Snapshot disabled?
-# ---------------------------------------------------------------------------
-if [ "$SWITCH_ON" = "no" ] || [ "$SNAPSHOT" = "no" ]; then
+# No picture: answer 503 instead of 200 with an empty body (#520)
+fail()
+{
+    rm -f "$TMPF"
     printf "Status: 503 Service Unavailable\r\n"
     printf "Content-type: application/json\r\n\r\n"
     printf "{\n"
     printf "\"%s\":\"%s\"\n" "error" "true"
     printf "}"
     exit 0
+}
+
+# ---------------------------------------------------------------------------
+# Snapshot disabled?
+# ---------------------------------------------------------------------------
+if [ "$SWITCH_ON" = "no" ] || [ "$SNAPSHOT" = "no" ]; then
+    fail
 fi
 
 # ---------------------------------------------------------------------------
@@ -156,44 +163,9 @@ if [ "$SNAPSHOT" = "hw" ]; then
         "$HW" $HW_FLAGS -c "$CHN" 2>/dev/null
     }
 
-    if [ "$REDIRECT" = "yes" ]; then
-        TMPF=/tmp/.hwsnap.$$
-        OK="false"
-        if grab > "$TMPF" 2>/dev/null; then
-            # Timestamp is already burned in when HW_FLAGS=-s; only use the
-            # software watermark pass when hwsnap was run without -s.
-            if [ "$WATERMARK" = "yes" ] && [ -z "$HW_FLAGS" ]; then
-                if watermark -i "$TMPF" -o "$TMPF.wm" 2>/dev/null; then
-                    mv "$TMPF.wm" "$TMPF"
-                else
-                    OK="true"
-                fi
-            fi
-            if [ "$OK" = "false" ] && [ "$BASE64" = "yes" ]; then
-                base64 "$TMPF" > "$TMPF.b64" && mv "$TMPF.b64" "$TMPF" || OK="true"
-            fi
-            [ "$OK" = "false" ] && cat "$TMPF" > "/tmp/sd/record/$OUTPUT_FILE"
-        else
-            OK="true"
-        fi
-        rm -f "$TMPF" "$TMPF.wm" "$TMPF.b64"
-        printf "Content-type: application/json\r\n\r\n"
-        printf "{\n"
-        printf "\"%s\":\"%s\"\n" "error" "$OK"
-        printf "}"
-    elif [ "$WATERMARK" = "yes" ] && [ "$BASE64" = "yes" ] && [ -z "$HW_FLAGS" ]; then
-        printf "Content-type: image/jpeg;base64\r\n\r\n"
-        grab | watermark | base64
-    elif [ "$WATERMARK" = "yes" ] && [ -z "$HW_FLAGS" ]; then
-        printf "Content-type: image/jpeg\r\n\r\n"
-        grab | watermark
-    elif [ "$BASE64" = "yes" ]; then
-        printf "Content-type: image/jpeg;base64\r\n\r\n"
-        grab | base64
-    else
-        printf "Content-type: image/jpeg\r\n\r\n"
-        grab
-    fi
+    # hwsnap exits 0 without output while snapshots are disabled
+    TMPF=/tmp/.hwsnap.$$
+    grab > "$TMPF" && [ -s "$TMPF" ] || fail
 else
     # -----------------------------------------------------------------------
     # Legacy path: software capture (imggrabber), unchanged behaviour.
@@ -214,43 +186,26 @@ else
     # succeeded. The old code printed the header before imggrabber ran, so
     # a failed grab returned 200 with an empty body (#520).
     TMPF=/tmp/.imggrabber.$$
-    if ! imggrabber -m $MODEL_SUFFIX $RES_FLAG $WM_FLAG > "$TMPF" 2>/dev/null; then
-        rm -f "$TMPF"
-        printf "Status: 503 Service Unavailable\r\n"
-        printf "Content-type: application/json\r\n\r\n"
-        printf "{\n"
-        printf "\"%s\":\"%s\"\n" "error" "true"
-        printf "}"
-        exit 0
-    fi
-    if [ ! -s "$TMPF" ]; then
-        rm -f "$TMPF"
-        printf "Status: 503 Service Unavailable\r\n"
-        printf "Content-type: application/json\r\n\r\n"
-        printf "{\n"
-        printf "\"%s\":\"%s\"\n" "error" "true"
-        printf "}"
-        exit 0
-    fi
+    imggrabber -m $MODEL_SUFFIX $RES_FLAG $WM_FLAG > "$TMPF" 2>/dev/null && [ -s "$TMPF" ] || fail
+fi
 
-    if [ "$REDIRECT" = "yes" ]; then
-        if [ "$BASE64" = "yes" ]; then
-            base64 "$TMPF" > "/tmp/sd/record/$OUTPUT_FILE"
-        else
-            cat "$TMPF" > "/tmp/sd/record/$OUTPUT_FILE"
-        fi
-        rm -f "$TMPF"
-        printf "Content-type: application/json\r\n\r\n"
-        printf "{\n"
-        printf "\"%s\":\"%s\"\n" "error" "false"
-        printf "}"
-    elif [ "$BASE64" = "yes" ]; then
-        printf "Content-type: image/jpeg;base64\r\n\r\n"
-        base64 "$TMPF"
-        rm -f "$TMPF"
+if [ "$REDIRECT" = "yes" ]; then
+    if [ "$BASE64" = "yes" ]; then
+        base64 "$TMPF" > "/tmp/sd/record/$OUTPUT_FILE"
     else
-        printf "Content-type: image/jpeg\r\n\r\n"
-        cat "$TMPF"
-        rm -f "$TMPF"
+        cat "$TMPF" > "/tmp/sd/record/$OUTPUT_FILE"
     fi
+    rm -f "$TMPF"
+    printf "Content-type: application/json\r\n\r\n"
+    printf "{\n"
+    printf "\"%s\":\"%s\"\n" "error" "false"
+    printf "}"
+elif [ "$BASE64" = "yes" ]; then
+    printf "Content-type: image/jpeg;base64\r\n\r\n"
+    base64 "$TMPF"
+    rm -f "$TMPF"
+else
+    printf "Content-type: image/jpeg\r\n\r\n"
+    cat "$TMPF"
+    rm -f "$TMPF"
 fi

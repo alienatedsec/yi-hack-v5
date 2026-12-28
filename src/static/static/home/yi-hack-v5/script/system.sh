@@ -103,14 +103,21 @@ if [ -f $YI_HACK_UPGRADE_PATH/yi-hack-v5/fw_upgrade_in_progress ]; then
     exit
 fi
 
+# /home can be almost full: cp over a live file would leave it truncated (for
+# default.script that means no network). Copy aside, then rename.
+update_file()
+{
+    cp -f "$YI_HACK_PREFIX/$1" "$2.new" && mv -f "$2.new" "$2" || rm -f "$2.new"
+}
+
 # Update cloudAPI_fake if necessary
 if [[ "$(grep -m 3 -n '' /home/app/cloudAPI_fake | tail -n 1 | cut -d ':' -f 2 | cut -c 3-)" != "$(grep -m 3 -n '' $YI_HACK_PREFIX/script/cloudAPI_fake | tail -n 1 | cut -d ':' -f 2 | cut -c 3-)" ]]; then
-  cp -f $YI_HACK_PREFIX/script/cloudAPI_fake /home/app/
+  update_file script/cloudAPI_fake /home/app/cloudAPI_fake
 fi
 
 # Update cloudAPI if necessary
 if [[ "$(grep -m 3 -n '' /home/app/cloudAPI | tail -n 1 | cut -d ':' -f 2 | cut -c 3-)" != "$(grep -m 3 -n '' $YI_HACK_PREFIX/script/cloudAPI | tail -n 1 | cut -d ':' -f 2 | cut -c 3-)" ]]; then
-  cp -f $YI_HACK_PREFIX/script/cloudAPI /home/app/
+  update_file script/cloudAPI /home/app/cloudAPI
 fi
 
 # Update default.script if necessary. It runs from /home/app (the udhcpc -s
@@ -119,7 +126,7 @@ fi
 if [ -f /home/app/script/default.script ]; then
     if [ "$(md5sum $YI_HACK_PREFIX/script/default.script | cut -d' ' -f1)" != \
          "$(md5sum /home/app/script/default.script | cut -d' ' -f1)" ]; then
-        cp -f $YI_HACK_PREFIX/script/default.script /home/app/script/
+        update_file script/default.script /home/app/script/default.script
     fi
     # Belt and braces: on the first boot after an upgrade the first DHCP
     # event already ran the old script; mirror what it wrote so hostname

@@ -16,7 +16,7 @@ char *config_params[][PARAM_OPTIONS] = {
     { "system", "RTSP_AUDIO", "enum", "no", "pcm", "alaw", "ulaw", "aac", "" },
     { "system", "RTSP_AUDIO_NR_LEVEL", "int", "0", "30", "" , "", "", "" },
     { "system", "SPEAKER_AUDIO", "bool", "", "", "" , "", "", "" },
-    { "system", "SNAPSHOT", "bool", "", "", "" , "", "", "" },
+    { "system", "SNAPSHOT", "enum", "yes", "no", "hw" , "", "", "" },
     { "system", "SNAPSHOT_VIDEO", "bool", "", "", "" , "", "", "" },
     { "system", "SNAPSHOT_LOW", "bool", "", "", "" , "", "", "" },
     { "system", "TIMELAPSE", "bool", "", "", "" , "", "", "" },
